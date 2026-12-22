@@ -325,7 +325,7 @@
           <svg class="w-4 h-4 text-[#71717a] absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
-          <input id="team-search-input" type="text" oninput="renderTeamsTab()" placeholder="Search team # or name..."
+          <input id="team-search-input" type="text" oninput="renderTeamsTab()" placeholder="Search comp or any FIRST team # / name..."
             class="w-full field pl-9 pr-3 py-2 text-xs sm:text-sm" />
         </div>
 
@@ -1178,8 +1178,61 @@
         scouting: {},
         eventRosters: {}
       },
-      offlineHistoryBundle: null
+      offlineHistoryBundle: null,
+      frcDirectory: [],
+      frcDirectoryByNum: {}
     };
+
+    let frcDirectoryPromise = null;
+    async function loadFrcDirectory() {
+      if (state.frcDirectory.length > 0) return state.frcDirectory;
+      if (!frcDirectoryPromise) {
+        frcDirectoryPromise = (async () => {
+          try {
+            const res = await fetch("./data/frc-teams.json");
+            if (!res.ok) return [];
+            const data = await res.json();
+            const rows = Array.isArray(data?.teams) ? data.teams : [];
+            const list = [];
+            const byNum = {};
+            rows.forEach((r) => {
+              const num = Number(r[0]);
+              if (!num) return;
+              const obj = {
+                team: num,
+                name: String(r[1] || `Team ${num}`),
+                city: String(r[2] || ""),
+                epa: Number(r[3] || 0),
+                auto: Number(r[4] || 0),
+                teleop: Number(r[5] || 0),
+                endgame: Number(r[6] || 0),
+                isGlobalDir: true
+              };
+              list.push(obj);
+              byNum[num] = obj;
+            });
+            state.frcDirectory = list;
+            state.frcDirectoryByNum = byNum;
+            if (state.activeTab === "teams") renderTeamsTab();
+            return list;
+          } catch (e) {}
+          return [];
+        })();
+      }
+      return frcDirectoryPromise;
+    }
+
+    function isTeamCachedOffline(teamNum, year = state.config.year) {
+      const n = Number(teamNum);
+      if (!n) return false;
+      const hKey = getHistoryCacheKey(n, year);
+      if (state.profile.historyCache[hKey]?.isMatchLevel) return true;
+      if (state.offlineHistoryBundle?.teams?.[String(n)]) return true;
+      try {
+        if (localStorage.getItem(STORAGE_KEYS.liveHistoryPrefix + hKey)) return true;
+      } catch (e) {}
+      return false;
+    }
 
     function isOfflineOnlyMode() {
       return state.config.syncMode === "offline";
@@ -2357,7 +2410,7 @@
     // =========================================================================
     function getTeamInfo(num) {
       const n = Number(num);
-      const found = state.teamStats[n] || FALLBACK_TEAMS_CATALOG[n];
+      const found = state.teamStats[n] || FALLBACK_TEAMS_CATALOG[n] || state.frcDirectoryByNum[n];
       if (found) {
         const auto = Number(found.auto || 0);
         const teleop = Number(found.teleop || 0);
@@ -3564,10 +3617,12 @@
 
       document.getElementById("teams-count-label").textContent = `${list.length} Teams · ${state.config.activeEventKey}`;
       const container = document.getElementById("teams-list");
-      if (list.length === 0) {
-        container.innerHTML = `<div class="p-8 text-center text-xs text-[#71717a]">No teams match your filter.</div>`;
+      let html = "";
+
+      if (list.length === 0 && !q) {
+        html = `<div class="p-8 text-center text-xs text-[#71717a]">No teams match your filter.</div>`;
       } else {
-        container.innerHTML = list.map((t) => {
+        html = list.map((t) => {
           const isMe = t.team === myTeam;
           const deltaCls = t.trendDelta > 1 ? "text-[#4ade80]" : t.trendDelta < -1 ? "text-[#f87171]" : "text-[#71717a]";
           const relParts = [];
@@ -3609,6 +3664,81 @@
         }).join("");
       }
 
+      // Global All-FIRST Search: when user types in search box, show matching teams outside this comp!
+      // Their full match history is ONLY loaded on-click so there is zero upfront network overhead.
+      if (q) {
+        const compSet = new Set(list.map((t) => t.team));
+        const globalMatches = (state.frcDirectory || []).filter((t) =>
+          !compSet.has(t.team) && (
+            String(t.team).includes(q) ||
+            t.name.toLowerCase().includes(q) ||
+            t.city.toLowerCase().includes(q)
+          )
+        );
+        globalMatches.sort((a, b) => {
+          const aExact = String(a.team) === q ? 2 : (String(a.team).startsWith(q) ? 1 : 0);
+          const bExact = String(b.team) === q ? 2 : (String(b.team).startsWith(q) ? 1 : 0);
+          if (aExact !== bExact) return bExact - aExact;
+          return (b.epa || 0) - (a.epa || 0);
+        });
+
+        const shownGlobal = globalMatches.slice(0, 25);
+        const exactNumeric = /^\d{1,5}$/.test(q) ? Number(q) : 0;
+        const needCustomLookup = exactNumeric > 0 && !compSet.has(exactNumeric) && !shownGlobal.some((t) => t.team === exactNumeric);
+
+        if (shownGlobal.length > 0 || needCustomLookup) {
+          const gHeaderText = globalMatches.length > shownGlobal.length
+            ? `All FIRST Teams (showing ${shownGlobal.length} of ${globalMatches.length})`
+            : `All FIRST Teams (${shownGlobal.length + (needCustomLookup ? 1 : 0)})`;
+          html += `
+            <div class="px-3 py-1.5 bg-[#0a0b0d] border-t border-[#1e2025] flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[#71717a]">
+              <span>${escapeHtml(gHeaderText)}</span>
+              <span class="normal-case font-normal text-[#52525b]">Loads on click</span>
+            </div>`;
+
+          html += shownGlobal.map((t) => {
+            const cached = isTeamCachedOffline(t.team);
+            const badgeHtml = cached
+              ? `<span class="px-1.5 py-0.5 rounded bg-[#111c15] border border-[#22c55e]/30 text-[#86efac] text-[9.5px] font-medium">Cached</span>`
+              : `<span class="px-1.5 py-0.5 rounded bg-[#141a24] border border-[#2b3a55] text-[#93c5fd] text-[9.5px] font-medium">Tap to load</span>`;
+            return `
+              <div onclick="openTeamProfile(${Number(t.team)})"
+                class="px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer hover:bg-[#17181c] transition">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-[13px] font-semibold text-[#f4f4f5]">${escapeHtml(t.team)}</span>
+                    <span class="text-xs text-[#a1a1aa] truncate">${escapeHtml(t.name)}</span>
+                  </div>
+                  <div class="text-[10px] text-[#52525b] mt-0.5 truncate">${escapeHtml(t.city || "FIRST Robotics")} · A ${fmtNum(t.auto, 0)} · T ${fmtNum(t.teleop, 0)} · E ${fmtNum(t.endgame, 0)}</div>
+                </div>
+                <div class="flex items-center gap-3 shrink-0">
+                  <div class="w-[74px] flex justify-end">${badgeHtml}</div>
+                  <div class="w-[46px] text-right">
+                    <div class="text-[13px] font-semibold text-[#f4f4f5]">${t.epa > 0 ? fmtNum(t.epa, 1) : "—"}</div>
+                  </div>
+                  <button type="button" onclick="event.stopPropagation(); jumpToH2H(${Number(t.team)})" aria-label="Compare ${escapeHtml(t.team)}"
+                    class="w-[34px] h-7 btn-secondary text-[10px] font-semibold flex items-center justify-center">vs</button>
+                </div>
+              </div>`;
+          }).join("");
+
+          if (needCustomLookup) {
+            html += `
+              <div onclick="openTeamProfile(${exactNumeric})"
+                class="px-3 py-3 flex items-center justify-between gap-2 cursor-pointer hover:bg-[#17181c] transition">
+                <div class="min-w-0">
+                  <div class="text-[13px] font-semibold text-[#f4f4f5]">Look up Team ${exactNumeric}</div>
+                  <div class="text-[10px] text-[#71717a] mt-0.5">Fetch live data from Statbotics on click</div>
+                </div>
+                <span class="px-2 py-1 rounded bg-[#141a24] border border-[#2b3a55] text-[#93c5fd] text-[10.5px] font-medium shrink-0">Load →</span>
+              </div>`;
+          }
+        } else if (list.length === 0) {
+          html = `<div class="p-8 text-center text-xs text-[#71717a]">No teams found matching "${escapeHtml(q)}".</div>`;
+        }
+      }
+
+      container.innerHTML = html;
       renderH2HSelectorsAndCompare();
     }
 
@@ -3620,8 +3750,10 @@
       const prevA = state.h2hTeamA || Number(selA.value) || 0;
       const prevB = state.h2hTeamB || Number(selB.value) || 0;
 
-      const allTeams = Object.keys(state.teamStats)
-        .map(Number)
+      const teamSet = new Set(Object.keys(state.teamStats).map(Number));
+      if (prevA > 0) teamSet.add(prevA);
+      if (prevB > 0) teamSet.add(prevB);
+      const allTeams = Array.from(teamSet)
         .sort((a, b) => (getTeamInfo(b).epa || 0) - (getTeamInfo(a).epa || 0));
 
       const optsHtml = allTeams.map((n) => {
@@ -4349,8 +4481,8 @@
         }
       }
 
-      // Skip live network call if Offline Mode is ON or device has no internet signal
-      if (isOfflineOnlyMode() || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+      // Skip live network call if Offline Mode is ON (unless user explicitly tapped Load Live Data) or device has no signal
+      if ((isOfflineOnlyMode() && !forceLiveRefresh) || (typeof navigator !== "undefined" && navigator.onLine === false)) {
         return loadedFromOffline;
       }
 
@@ -4818,6 +4950,28 @@
         </div>`;
     }
 
+    async function retryLoadProfileTeam() {
+      const teamNum = state.profile.team;
+      if (!teamNum) return;
+      const yr = state.config.year;
+      if (isOfflineOnlyMode()) {
+        showToast("Pulling live data for Team " + teamNum + "...", "info");
+      }
+      state.profile.loadingHistory = true;
+      refreshTeamProfileChartOnly();
+      const updated = await fetchLiveTeamHistory(teamNum, yr, true);
+      if (state.profile.team === teamNum && state.config.year === yr) {
+        state.profile.loadingHistory = false;
+        refreshTeamProfileChartOnly();
+        if (updated) {
+          showToast("Loaded live history for Team " + teamNum, "success");
+          renderTeamsTab();
+        } else {
+          showToast("Could not reach live API — check connection", "warn");
+        }
+      }
+    }
+
     function renderProfileChartCardHtml(hist) {
       const isM13 = state.profile.mode === "match13";
       const metricUnit = isM13 ? "xP" : "EPA";
@@ -4856,6 +5010,25 @@
             <button onclick="setProfileMode('match13')" class="px-2.5 py-1 text-[11px] ${isM13 ? "seg-active" : "seg-idle"}">Match13</button>
           </div>
         </div>`;
+
+      const isUncachedGlobal = !hist.isMatchLevel && hist.source !== "Statbotics v3 Live" && hist.source !== "Statbotics v3" && !state.offlineHistoryBundle?.teams?.[String(teamNum)] && !state.teamStats[teamNum];
+
+      if (!isM13 && isUncachedGlobal && !state.profile.loadingHistory) {
+        return `
+          ${headerHtml}
+          <div class="bg-[#0c0d0f] border border-[#1e2025] rounded-lg px-4 py-6 text-center space-y-2.5">
+            <div class="text-xs text-[#d4d4d8] font-medium">Team ${escapeHtml(teamNum)} isn't in your comp's offline cache</div>
+            <div class="text-[11px] text-[#71717a] leading-relaxed">
+              ${isOfflineOnlyMode()
+                ? "You're in Offline Mode. Tap below when you have signal to fetch their full match-by-match history."
+                : "Live Statbotics API couldn't be reached right now. Their 2026 EPA breakdown is shown above."}
+            </div>
+            <div class="flex items-center justify-center gap-2 pt-1">
+              <button onclick="retryLoadProfileTeam()" class="px-3 py-1.5 btn-primary text-xs">Load Live Data</button>
+              <a href="https://www.statbotics.io/team/${encodeURIComponent(teamNum)}/${encodeURIComponent(yr)}" target="_blank" rel="noopener" class="px-3 py-1.5 btn-secondary text-xs">Statbotics →</a>
+            </div>
+          </div>`;
+      }
 
       if (isM13 && visPts.length < 2 && !state.profile.loadingHistory) {
         return `
@@ -5533,8 +5706,9 @@
       if (state.tbaKey) document.getElementById("cfg-tba-key").value = state.tbaKey;
 
       await loadScoutingDatabase();
-      // Warm-load the pre-cached 163-team offline history bundle into memory immediately
+      // Warm-load pre-cached offline bundle (163 comp teams) + All-FIRST directory (3,724 teams)
       ensureOfflineHistoryBundle();
+      loadFrcDirectory();
       discoverSeasonEvents(state.config.year, state.config.activeEventKey);
     });
   </script>
