@@ -1,11 +1,12 @@
-const CACHE_NAME = "strategy-4907-shell-v7";
-const FONT_CACHE_NAME = "strategy-4907-fonts-v7";
+const CACHE_NAME = "strategy-4907-shell-v8";
+const FONT_CACHE_NAME = "strategy-4907-fonts-v8";
 
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest?v=3",
   "./scouting-data.json",
+  "./data/history/2026-bundle.json",
   "./vendor/tailwindcss.js",
   "./icons/favicon-32.png?v=3",
   "./icons/apple-touch-icon.png?v=3",

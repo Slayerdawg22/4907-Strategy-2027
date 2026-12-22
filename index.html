@@ -223,13 +223,14 @@
             <option value="2025">2025</option>
           </select>
 
-          <div class="min-w-0 pl-0.5">
+          <button type="button" onclick="toggleSyncMode()" title="Tap to switch between Comp Live and Offline Mode"
+            class="min-w-0 pl-0.5 text-left rounded-md px-1.5 py-0.5 hover:bg-[#16181d] transition">
             <div class="flex items-center gap-1.5">
               <span id="sync-status-dot" class="w-1.5 h-1.5 rounded-full bg-[#3b82f6] shrink-0"></span>
               <span id="sync-status-text" class="text-[11px] font-medium text-[#a1a1aa] truncate">Loading...</span>
             </div>
             <div id="sync-timestamp" class="text-[10px] text-[#71717a] truncate">—</div>
-          </div>
+          </button>
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0">
@@ -471,17 +472,28 @@
         </div>
       </div>
 
-      <!-- Refresh & Cache -->
+      <!-- Comp Mode, Live Sync & Offline Cache -->
       <div class="panel p-4 space-y-3">
-        <div class="flex items-center justify-between">
-          <div>
-            <h2 class="text-xs font-semibold text-[#a1a1aa] uppercase tracking-wider">Live Sync &amp; Cache</h2>
-            <p id="diag-detail" class="text-[11px] text-[#71717a] mt-0.5">Checking Statbotics v3...</p>
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <h2 class="text-xs font-semibold text-[#a1a1aa] uppercase tracking-wider">Comp Mode &amp; Offline Cache</h2>
+            <p id="sync-mode-desc" class="text-[11px] text-[#71717a] mt-0.5 leading-snug">Uses offline cache instantly, then pulls live updates during comp.</p>
           </div>
-          <button onclick="toggleAutoRefresh()" id="setup-autorefresh-btn" class="h-8 px-3 btn-secondary text-xs">OFF</button>
+          <div class="flex seg-track shrink-0">
+            <button id="btn-mode-live" onclick="setSyncMode('live')" class="px-2.5 py-1 text-[11px] seg-active">Comp Live</button>
+            <button id="btn-mode-offline" onclick="setSyncMode('offline')" class="px-2.5 py-1 text-[11px] seg-idle">Offline</button>
+          </div>
         </div>
 
-        <div class="grid grid-cols-4 gap-2 text-center pt-1">
+        <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+          <div class="min-w-0">
+            <div class="text-[#d4d4d8] font-medium truncate" id="diag-bundle-status">Offline Graphs: Loading bundle…</div>
+            <div id="diag-detail" class="text-[10.5px] text-[#71717a] truncate mt-0.5">Checking Statbotics v3...</div>
+          </div>
+          <button onclick="toggleAutoRefresh()" id="setup-autorefresh-btn" class="h-7 px-2.5 btn-secondary text-[11px] shrink-0">60s OFF</button>
+        </div>
+
+        <div class="grid grid-cols-4 gap-2 text-center">
           <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg py-2">
             <div class="text-[10px] text-[#71717a]">Quals</div>
             <div id="diag-quals" class="text-xs font-semibold text-[#f4f4f5] mt-0.5">0</div>
@@ -501,8 +513,8 @@
         </div>
 
         <div class="grid grid-cols-2 gap-2">
-          <button onclick="syncActiveEvent(true)" class="h-9 btn-secondary text-xs">Sync Now</button>
-          <button onclick="clearAllCache()" class="h-9 btn-secondary text-xs text-[#eab308]">Clear Cache</button>
+          <button onclick="pullFreshAndCache()" class="h-9 btn-primary text-xs">Pull Fresh &amp; Cache</button>
+          <button onclick="clearAllCache()" class="h-9 btn-secondary text-xs text-[#eab308]">Clear Live Cache</button>
         </div>
       </div>
 
@@ -1047,13 +1059,16 @@
       matchNotes: "scout4907_match_notes_v4",
       matchTags: "scout4907_match_tags_v4",
       teamNotes: "scout4907_team_notes_v4",
-      eventCachePrefix: "scout4907_evcache_v6_"
+      eventCachePrefix: "scout4907_evcache_v6_",
+      liveHistoryPrefix: "scout4907_livehist_v1_"
     };
 
     const MAX_CACHED_EVENTS = 12;
+    const MAX_CACHED_HISTORIES = 40;
     let activeDiscoverSeq = 0;
     let activeSyncSeq = 0;
     let activeSyncController = null;
+    let offlineBundlePromise = null;
 
     function safeLoadJSON(key, fallback) {
       try {
@@ -1087,12 +1102,33 @@
       } catch (e) {}
     }
 
+    function pruneLiveHistoryCache(maxEntries = MAX_CACHED_HISTORIES) {
+      try {
+        const entries = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith(STORAGE_KEYS.liveHistoryPrefix)) {
+            const parsed = safeLoadJSON(k, null);
+            entries.push({ key: k, ts: parsed?.savedAt ? Date.parse(parsed.savedAt) || 0 : 0 });
+          }
+        }
+        if (entries.length > maxEntries) {
+          entries.sort((a, b) => b.ts - a.ts);
+          entries.slice(maxEntries).forEach((item) => localStorage.removeItem(item.key));
+        }
+      } catch (e) {}
+    }
+
     const state = {
-      config: safeLoadJSON(STORAGE_KEYS.config, {
-        team: 4907,
-        year: 2026,
-        activeEventKey: "2026oncmp1"
-      }),
+      config: {
+        syncMode: "live",
+        ...safeLoadJSON(STORAGE_KEYS.config, {
+          team: 4907,
+          year: 2026,
+          activeEventKey: "2026oncmp1",
+          syncMode: "live"
+        })
+      },
       tbaKey: (() => {
         try { return localStorage.getItem(STORAGE_KEYS.tbaKey) || ""; } catch (e) { return ""; }
       })(),
@@ -1141,8 +1177,79 @@
         epaHistory: {},
         scouting: {},
         eventRosters: {}
-      }
+      },
+      offlineHistoryBundle: null
     };
+
+    function isOfflineOnlyMode() {
+      return state.config.syncMode === "offline";
+    }
+
+    async function ensureOfflineHistoryBundle() {
+      if (state.offlineHistoryBundle) return state.offlineHistoryBundle;
+      if (!offlineBundlePromise) {
+        offlineBundlePromise = (async () => {
+          try {
+            const res = await fetch("./data/history/2026-bundle.json");
+            if (!res.ok) return null;
+            const data = await res.json();
+            if (data && data.teams && typeof data.teams === "object") {
+              state.offlineHistoryBundle = data;
+              renderDiagnosticsCard();
+              return data;
+            }
+          } catch (e) {}
+          return null;
+        })();
+      }
+      const res = await offlineBundlePromise;
+      if (!res) offlineBundlePromise = null;
+      return res;
+    }
+
+    function setSyncMode(mode, silent = false) {
+      const next = mode === "offline" ? "offline" : "live";
+      state.config.syncMode = next;
+      safeSaveJSON(STORAGE_KEYS.config, state.config);
+
+      if (next === "offline") {
+        if (activeSyncController) activeSyncController.abort();
+        if (state.autoRefresh) {
+          clearInterval(state.autoRefreshTimer);
+          state.autoRefreshTimer = null;
+          state.autoRefresh = false;
+        }
+        setRefreshSpin(false);
+        const cnt = state.offlineHistoryBundle?.count || 163;
+        updateSyncStatus("offline", "Offline Mode");
+        const tsEl = document.getElementById("sync-timestamp");
+        if (tsEl) tsEl.textContent = `${cnt} teams cached`;
+        state.diagnostics = {
+          ...state.diagnostics,
+          source: "Offline Cache",
+          note: `Offline Mode active · ${cnt} team histories pre-cached (zero network calls).`
+        };
+        if (!silent) showToast("Offline Mode ON — using cached data only", "info");
+        updateAutoRefreshUi();
+        renderDiagnosticsCard();
+      } else {
+        if (!silent) showToast("Comp Live Mode — pulling fresh data + offline cache", "success");
+        renderDiagnosticsCard();
+        syncActiveEvent(false);
+      }
+    }
+
+    function toggleSyncMode() {
+      setSyncMode(isOfflineOnlyMode() ? "live" : "offline");
+    }
+
+    async function pullFreshAndCache() {
+      await ensureOfflineHistoryBundle();
+      if (isOfflineOnlyMode()) {
+        showToast("Pulling fresh comp data into offline cache...", "info");
+      }
+      await syncActiveEvent(true, true);
+    }
 
     function getTeamScouting(teamNum) {
       return state.scoutingDb?.scouting?.[String(Number(teamNum))] || null;
@@ -1316,12 +1423,16 @@
       const label = document.getElementById("sync-status-text");
       const tsEl = document.getElementById("sync-timestamp");
       label.textContent = text;
-      if (state.lastSyncedAt) {
+      if (mode === "offline") {
+        const cnt = state.offlineHistoryBundle?.count || 163;
+        tsEl.textContent = `${cnt} teams cached`;
+      } else if (state.lastSyncedAt) {
         tsEl.textContent = state.lastSyncedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       }
       dot.className = "w-1.5 h-1.5 rounded-full shrink-0 ";
       if (mode === "live") dot.className += "bg-[#22c55e]";
       else if (mode === "syncing") dot.className += "bg-[#3b82f6] animate-pulse";
+      else if (mode === "offline") dot.className += "bg-[#38bdf8]";
       else dot.className += "bg-[#eab308]";
     }
 
@@ -1565,6 +1676,28 @@
         }
       }
 
+      if (isOfflineOnlyMode() || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+        state.seasonEvents = fallbackList.map((e) => ({ ...e }));
+        if (cleanPref && !state.seasonEvents.some((e) => e.key === cleanPref)) {
+          state.seasonEvents.unshift({
+            key: cleanPref, name: cleanPref, short: cleanPref,
+            time: Math.floor(Date.parse(`${year}-03-01`) / 1000) || 0,
+            eventDate: `${year}-03-01`, dates: String(year), location: "", record: "0-0-0", matchCount: null
+          });
+        }
+        state.seasonEvents.sort((a, b) => eventSortStamp(b) - eventSortStamp(a));
+        let nextKey = cleanPref || sanitizeKey(state.config.activeEventKey).toLowerCase();
+        if (!state.seasonEvents.some((e) => e.key === nextKey)) {
+          nextKey = state.seasonEvents[0]?.key || `${year}oncmp1`;
+        }
+        state.config.activeEventKey = nextKey;
+        safeSaveJSON(STORAGE_KEYS.config, state.config);
+        hydrateEventImmediately(nextKey);
+        updateSyncStatus(isOfflineOnlyMode() ? "offline" : "warn", isOfflineOnlyMode() ? "Offline Mode" : "Offline Cache");
+        renderAllViews();
+        return;
+      }
+
       updateSyncStatus("syncing", `Loading ${year} events...`);
       let events = [];
 
@@ -1778,7 +1911,7 @@
       renderAllViews();
     }
 
-    async function syncActiveEvent(manualTrigger = false) {
+    async function syncActiveEvent(manualTrigger = false, forceLive = false) {
       if (activeSyncController) activeSyncController.abort();
       const syncCtrl = new AbortController();
       activeSyncController = syncCtrl;
@@ -1789,6 +1922,25 @@
       state.config.activeEventKey = activeEventKey;
 
       hydrateEventImmediately(activeEventKey);
+      const shouldSkipNetwork = (isOfflineOnlyMode() && !forceLive) || (typeof navigator !== "undefined" && navigator.onLine === false);
+      if (shouldSkipNetwork) {
+        setRefreshSpin(false);
+        const cnt = state.offlineHistoryBundle?.count || 163;
+        const isOffMode = isOfflineOnlyMode();
+        updateSyncStatus(isOffMode ? "offline" : "warn", isOffMode ? "Offline Mode" : "No Signal · Cached");
+        state.diagnostics = {
+          ...state.diagnostics,
+          source: isOffMode ? "Offline Cache" : "No Signal",
+          note: isOffMode
+            ? `Offline Mode active · ${cnt} team histories cached. Tap Pull Fresh & Cache when on Wi-Fi.`
+            : `Device offline — showing cached comp data & ${cnt} pre-cached team graphs.`
+        };
+        if (manualTrigger && !forceLive) {
+          showToast(isOffMode ? "Offline Mode is ON (tap Pull Fresh & Cache to sync)" : "No internet signal — using offline cache", "info");
+        }
+        renderAllViews();
+        return;
+      }
       const baselineMatches = [...state.matches];
       const baselinePlayoffs = [...state.playoffMatches];
       const baselineAlliances = [...state.alliances];
@@ -2033,7 +2185,36 @@
       const sEl = document.getElementById("diag-source-short");
       const detail = document.getElementById("diag-detail");
       const notesPill = document.getElementById("notes-count-pill");
+      const bundleEl = document.getElementById("diag-bundle-status");
+      const modeLiveBtn = document.getElementById("btn-mode-live");
+      const modeOffBtn = document.getElementById("btn-mode-offline");
+      const modeDesc = document.getElementById("sync-mode-desc");
       if (!qEl) return;
+
+      const offMode = isOfflineOnlyMode();
+      if (modeLiveBtn) modeLiveBtn.className = `px-2.5 py-1 text-[11px] ${!offMode ? "seg-active" : "seg-idle"}`;
+      if (modeOffBtn) modeOffBtn.className = `px-2.5 py-1 text-[11px] ${offMode ? "seg-active" : "seg-idle"}`;
+      if (modeDesc) {
+        modeDesc.textContent = offMode
+          ? "Zero network calls — uses pre-cached 163-team bundle + last synced comp."
+          : "Uses offline cache instantly, then pulls live updates during comp.";
+      }
+
+      if (bundleEl) {
+        let cachedEventCount = 0;
+        let cachedLiveHistCount = 0;
+        try {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i) || "";
+            if (k.startsWith(STORAGE_KEYS.eventCachePrefix)) cachedEventCount++;
+            else if (k.startsWith(STORAGE_KEYS.liveHistoryPrefix)) cachedLiveHistCount++;
+          }
+        } catch (e) {}
+        const bCount = state.offlineHistoryBundle?.count || 0;
+        const bTxt = bCount ? `${bCount} teams ready (Statbotics + Match13)` : "Loading 2026 bundle…";
+        const lTxt = cachedEventCount || cachedLiveHistCount ? ` · ${cachedEventCount} live comp${cachedEventCount === 1 ? "" : "s"} saved` : "";
+        bundleEl.textContent = `Offline Graphs: ${bTxt}${lTxt}`;
+      }
 
       qEl.textContent = String(state.matches.length);
       pEl.textContent = String(state.playoffMatches.length);
@@ -2053,6 +2234,9 @@
     // 6. AUTO-REFRESH
     // =========================================================================
     function toggleAutoRefresh() {
+      if (!state.autoRefresh && isOfflineOnlyMode()) {
+        setSyncMode("live", true);
+      }
       state.autoRefresh = !state.autoRefresh;
       if (state.autoRefresh) {
         state.autoRefreshCountdown = 60;
@@ -2086,8 +2270,8 @@
         dot.className = "w-1.5 h-1.5 rounded-full bg-[#22c55e]";
         lbl.textContent = `${state.autoRefreshCountdown}s`;
         if (setupBtn) {
-          setupBtn.textContent = `ON (${state.autoRefreshCountdown}s)`;
-          setupBtn.className = "h-8 px-3 rounded-lg bg-[#111c15] border border-[#22c55e]/35 text-[#86efac] text-xs font-medium";
+          setupBtn.textContent = `60s ON (${state.autoRefreshCountdown}s)`;
+          setupBtn.className = "h-7 px-2.5 rounded-lg bg-[#111c15] border border-[#22c55e]/35 text-[#86efac] text-[11px] font-medium shrink-0";
         }
         if (preBtn) preBtn.textContent = `Auto-Check ON (${state.autoRefreshCountdown}s)`;
       } else {
@@ -2095,8 +2279,8 @@
         dot.className = "w-1.5 h-1.5 rounded-full bg-[#52525b]";
         lbl.textContent = "60s";
         if (setupBtn) {
-          setupBtn.textContent = "OFF";
-          setupBtn.className = "h-8 px-3 btn-secondary text-xs";
+          setupBtn.textContent = "60s OFF";
+          setupBtn.className = "h-7 px-2.5 btn-secondary text-[11px] shrink-0";
         }
         if (preBtn) preBtn.textContent = "Auto-Check (60s)";
       }
@@ -4121,38 +4305,66 @@
       };
     }
 
-    // Lazy-load team EPA history ONLY when user clicks a specific team or H2H pair:
-    //   1. Fast per-team static Statbotics match-by-match JSON: ./data/history/{year}/{team}.json (~6 KB)
-    //   2. Fallback live Statbotics v3 API: /v3/team_events + /v3/matches + /v3/team_years
-    async function fetchLiveTeamHistory(teamNum, year) {
+    // Load team EPA + Match13 history using Offline-First + Comp Live strategy:
+    //   1. Pre-cached single offline bundle (./data/history/2026-bundle.json — all 163 teams, 0ms offline!)
+    //   2. Device localStorage live cache (previously synced live comp matches from Comp Live mode)
+    //   3. In Comp Live mode (when online): pulls fresh live Statbotics v3 matches for active/2027 comps
+    //      or teams not in the offline bundle, and saves back to localStorage for future offline use!
+    async function fetchLiveTeamHistory(teamNum, year, forceLiveRefresh = false) {
       const cleanNum = Number(teamNum);
-      const hKey = getHistoryCacheKey(cleanNum, year);
+      const reqYear = Number(year);
+      const hKey = getHistoryCacheKey(cleanNum, reqYear);
       const existing = state.profile.historyCache[hKey];
-      if (existing && (existing.isMatchLevel || existing.source === "Statbotics v3")) {
-        return false;
-      }
 
-      // 1. Try lazy-loaded per-team Statbotics match-by-match JSON first
-      const lookupYears = Number(year) === 2027 ? [2027, 2026] : [Number(year)];
-      for (const ly of lookupYears) {
-        try {
-          const res = await fetch(`./data/history/${encodeURIComponent(ly)}/${encodeURIComponent(cleanNum)}.json`);
-          if (res.ok) {
-            const raw = await res.json();
-            const parsed = parseStaticTeamHistory(raw, cleanNum, year);
-            if (parsed) {
-              state.profile.historyCache[hKey] = parsed;
-              return true;
-            }
+      let loadedFromOffline = false;
+
+      // 1. Check pre-cached single offline bundle (instant 0ms offline for all 163 2026 teams)
+      if (!existing || (!existing.isMatchLevel && existing.source !== "Statbotics v3")) {
+        const bundle = await ensureOfflineHistoryBundle();
+        const rawTeam = bundle?.teams?.[String(cleanNum)] || null;
+        if (rawTeam && (reqYear === 2026 || reqYear === 2027)) {
+          const parsed = parseStaticTeamHistory(rawTeam, cleanNum, reqYear);
+          if (parsed) {
+            state.profile.historyCache[hKey] = parsed;
+            loadedFromOffline = true;
           }
-        } catch (e) {}
+        }
       }
 
-      // 2. Fallback to live Statbotics v3 API (for future 2027 events or teams outside static cache)
+      // 2. Check device localStorage live-synced history cache (merges/overrides for active 2027+ comp days)
+      const lsKey = STORAGE_KEYS.liveHistoryPrefix + hKey;
+      const savedLive = safeLoadJSON(lsKey, null);
+      if (savedLive && savedLive.data && Array.isArray(savedLive.data.seasonPoints) && savedLive.data.seasonPoints.length >= 2) {
+        const cur = state.profile.historyCache[hKey];
+        if (!cur || reqYear !== 2026 || savedLive.data.seasonPoints.length > (cur.seasonPoints?.length || 0)) {
+          state.profile.historyCache[hKey] = {
+            ...(cur || {}),
+            ...savedLive.data,
+            m13EventRows: cur?.m13EventRows || savedLive.data.m13EventRows || [],
+            m13Points: cur?.m13Points || savedLive.data.m13Points || [],
+            m13Summary: cur?.m13Summary || savedLive.data.m13Summary || null,
+            hasMatch13: Boolean((cur?.m13Points?.length || savedLive.data.m13Points?.length || 0) >= 2)
+          };
+          loadedFromOffline = true;
+        }
+      }
+
+      // Skip live network call if Offline Mode is ON or device has no internet signal
+      if (isOfflineOnlyMode() || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+        return loadedFromOffline;
+      }
+
+      // For completed 2026 teams already in the full offline bundle, skip unnecessary network calls unless forced
+      const curAfterCache = state.profile.historyCache[hKey];
+      if (!forceLiveRefresh && reqYear === 2026 && curAfterCache?.isMatchLevel) {
+        return loadedFromOffline;
+      }
+
+      // 3. Comp Live mode: pull fresh live Statbotics v3 data (for 2027 comp days or unbundled teams)
       try {
         const [evRes, matchRes, tyRes] = await Promise.allSettled([
-          fetchWithTimeout(`https://api.statbotics.io/v3/team_events?team=${encodeURIComponent(cleanNum)}&year=${encodeURIComponent(year)}`),
-          fetchWithTimeout(`https://api.statbotics.io/v3/matches?team=${encodeURIComponent(cleanNum)}&year=${encodeURIComponent(year)}&limit=250`),
+          fetchWithTimeout(`https://api.statbotics.io/v3/team_events?team=${encodeURIComponent(cleanNum)}&year=${encodeURIComponent(reqYear)}`),
+          fetchWithTimeout(`https://api.statbotics.io/v3/matches?team=${encodeURIComponent(cleanNum)}&year=${encodeURIComponent(reqYear)}&limit=250`),
           fetchWithTimeout(`https://api.statbotics.io/v3/team_years?team=${encodeURIComponent(cleanNum)}&limit=15`)
         ]);
 
@@ -4160,7 +4372,7 @@
         const matchList = matchRes.status === "fulfilled" && Array.isArray(matchRes.value) ? matchRes.value : [];
         const tyList = tyRes.status === "fulfilled" && Array.isArray(tyRes.value) ? tyRes.value : [];
 
-        if (evList.length === 0 && tyList.length === 0) return false;
+        if (evList.length === 0 && tyList.length === 0) return loadedFromOffline;
 
         // Sort team events strictly chronologically ascending by Statbotics Unix `time` (then `week`)
         const sortedEvs = [...evList].sort((a, b) => {
@@ -4315,18 +4527,26 @@
         }
 
         if (seasonPoints.length >= 2 || careerPoints.length >= 2) {
-          const fallback = buildEpaHistory(teamNum, year);
-          state.profile.historyCache[hKey] = {
+          const fallback = state.profile.historyCache[hKey] || buildEpaHistory(cleanNum, reqYear);
+          const merged = {
+            ...fallback,
             comps: seasonPoints.length >= 2 ? comps : fallback.comps,
             eventRows: eventRows.length > 0 ? eventRows : fallback.eventRows,
             seasonPoints: seasonPoints.length >= 2 ? seasonPoints : fallback.seasonPoints,
             careerPoints: careerPoints.length >= 2 ? careerPoints : fallback.careerPoints,
-            source: seasonPoints.length >= 2 ? "Statbotics v3" : fallback.source
+            totalPlayed: seasonPoints.filter((p) => !p.isStart).length,
+            isMatchLevel: seasonPoints.length >= 2 ? true : Boolean(fallback.isMatchLevel),
+            source: seasonPoints.length >= 2 ? "Statbotics v3 Live" : fallback.source
           };
+          state.profile.historyCache[hKey] = merged;
+          // Persist live comp team history to localStorage so it stays available if signal drops!
+          safeSaveJSON(lsKey, { savedAt: new Date().toISOString(), data: merged });
+          pruneLiveHistoryCache();
+          renderDiagnosticsCard();
           return true;
         }
       } catch (e) {}
-      return false;
+      return loadedFromOffline;
     }
 
     async function openTeamProfile(teamNum) {
@@ -4355,17 +4575,25 @@
       screen.scrollTop = 0;
       syncBodyScrollLock();
 
+      // Instant 0ms hydrate from pre-cached offline bundle if already in memory!
+      if (!state.profile.historyCache[hKey]?.isMatchLevel && state.offlineHistoryBundle?.teams?.[String(cleanNum)] && (yr === 2026 || yr === 2027)) {
+        const parsedNow = parseStaticTeamHistory(state.offlineHistoryBundle.teams[String(cleanNum)], cleanNum, yr);
+        if (parsedNow) state.profile.historyCache[hKey] = parsedNow;
+      }
+
       const alreadyLoaded = Boolean(
         state.profile.historyCache[hKey]?.isMatchLevel ||
+        state.profile.historyCache[hKey]?.source === "Statbotics v3 Live" ||
         state.profile.historyCache[hKey]?.source === "Statbotics v3"
       );
+      const needsBackgroundSync = !alreadyLoaded || (!isOfflineOnlyMode() && yr >= 2027);
       state.profile.loadingHistory = !alreadyLoaded;
       if (!state.profile.historyCache[hKey]) {
         state.profile.historyCache[hKey] = buildEpaHistory(cleanNum, yr);
       }
       renderTeamProfileBody();
 
-      if (!alreadyLoaded) {
+      if (needsBackgroundSync) {
         const updated = await fetchLiveTeamHistory(cleanNum, yr);
         if (state.profile.team === cleanNum && state.config.year === yr) {
           state.profile.loadingHistory = false;
@@ -5223,13 +5451,17 @@
     function clearAllCache() {
       try {
         Object.keys(localStorage).forEach((k) => {
-          if (k.startsWith(STORAGE_KEYS.eventCachePrefix) || k.startsWith("scout4907_evcache_v5_")) {
+          if (
+            k.startsWith(STORAGE_KEYS.eventCachePrefix) ||
+            k.startsWith(STORAGE_KEYS.liveHistoryPrefix) ||
+            k.startsWith("scout4907_evcache_v5_")
+          ) {
             localStorage.removeItem(k);
           }
         });
       } catch (e) {}
       state.profile.historyCache = {};
-      showToast("Cache cleared", "warn");
+      showToast("Live cache cleared (offline 163-team bundle kept)", "warn");
       syncActiveEvent(true);
     }
 
@@ -5280,6 +5512,18 @@
       });
     }
 
+    window.addEventListener("online", () => {
+      if (!isOfflineOnlyMode()) {
+        showToast("Back online — syncing fresh comp data", "success");
+        syncActiveEvent(false);
+      }
+    });
+
+    window.addEventListener("offline", () => {
+      updateSyncStatus("offline", isOfflineOnlyMode() ? "Offline Mode" : "No Signal · Cached");
+      showToast("Signal lost — switched to offline cache", "info");
+    });
+
     window.addEventListener("DOMContentLoaded", async () => {
       applyUrlHashConfigIfPresent();
 
@@ -5289,6 +5533,8 @@
       if (state.tbaKey) document.getElementById("cfg-tba-key").value = state.tbaKey;
 
       await loadScoutingDatabase();
+      // Warm-load the pre-cached 163-team offline history bundle into memory immediately
+      ensureOfflineHistoryBundle();
       discoverSeasonEvents(state.config.year, state.config.activeEventKey);
     });
   </script>
