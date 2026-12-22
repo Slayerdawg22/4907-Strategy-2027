@@ -1,17 +1,17 @@
-const CACHE_NAME = "strategy-4907-shell-v6";
-const FONT_CACHE_NAME = "strategy-4907-fonts-v6";
+const CACHE_NAME = "strategy-4907-shell-v7";
+const FONT_CACHE_NAME = "strategy-4907-fonts-v7";
 
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./manifest.webmanifest",
+  "./manifest.webmanifest?v=3",
   "./scouting-data.json",
   "./vendor/tailwindcss.js",
-  "./icons/favicon-32.png",
-  "./icons/apple-touch-icon.png",
-  "./icons/icon-192.png",
-  "./icons/icon-512.png",
-  "./icons/icon-512-maskable.png"
+  "./icons/favicon-32.png?v=3",
+  "./icons/apple-touch-icon.png?v=3",
+  "./icons/icon-192.png?v=3",
+  "./icons/icon-512.png?v=3",
+  "./icons/icon-512-maskable.png?v=3"
 ];
 
 self.addEventListener("install", (event) => {
