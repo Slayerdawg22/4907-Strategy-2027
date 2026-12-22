@@ -1123,13 +1123,16 @@
         selectedComp: "all",
         historyCache: {},
         activePointIndex: null,
-        showAllComments: false
+        showAllComments: false,
+        loadingHistory: false,
+        showMatchLog: false
       },
       scoutingDb: {
         meta: null,
         statbotics: {},
         epaHistory: {},
-        scouting: {}
+        scouting: {},
+        eventRosters: {}
       }
     };
 
@@ -1161,14 +1164,13 @@
           meta: db.meta || null,
           statbotics: db.statbotics || {},
           epaHistory: db.epaHistory || {},
-          scouting: db.scouting || {}
+          scouting: db.scouting || {},
+          eventRosters: db.eventRosters || {}
         };
 
-        // Merge real 2026 Milstein Statbotics team stats into offline catalog (preserving hometown city)
-        const milEvent = (FALLBACK_SEASON_EVENTS[2026] || []).find((e) => e.key === "2026mil");
-        const milSet = new Set(milEvent ? milEvent.teamNums : []);
-        Object.values(state.scoutingDb.statbotics).forEach((sb) => {
-          const num = Number(sb.team);
+        // Merge real 2026 Statbotics team stats into offline catalog (preserving hometown city)
+        Object.entries(state.scoutingDb.statbotics).forEach(([teamKey, sb]) => {
+          const num = Number(sb.team || teamKey);
           if (!num) return;
           const prev = FALLBACK_TEAMS_CATALOG[num] || {};
           FALLBACK_TEAMS_CATALOG[num] = {
@@ -1176,23 +1178,29 @@
             team: num,
             name: sb.name || prev.name || `Team ${num}`,
             city: prev.city || "",
-            epa: sb.epa,
-            auto: sb.auto,
-            teleop: sb.teleop,
-            endgame: sb.endgame,
-            epaStart: sb.epaStart,
-            epaPreElim: sb.epaPreElim,
-            epaMean: sb.epaMean,
-            epaMax: sb.epaMax,
+            epa: sb.epa ?? prev.epa,
+            auto: sb.auto ?? prev.auto,
+            teleop: sb.teleop ?? prev.teleop,
+            endgame: sb.endgame ?? prev.endgame,
+            epaStart: sb.epaStart ?? prev.epaStart,
+            epaPreElim: sb.epaPreElim ?? prev.epaPreElim,
+            epaMean: sb.epaMean ?? prev.epaMean,
+            epaMax: sb.epaMax ?? prev.epaMax,
             rank: sb.rank ?? prev.rank ?? null,
             record: sb.record || prev.record || null
           };
-          milSet.add(num);
         });
-        if (milEvent) {
-          milEvent.teamNums = Array.from(milSet);
-          milEvent.totalTeams = Math.max(milEvent.totalTeams || 75, milEvent.teamNums.length);
-        }
+
+        // Merge full real 2026 rosters for all 4907 comps (McMaster, Windsor, OPC Science, Milstein)
+        const rosters = state.scoutingDb.eventRosters || {};
+        (FALLBACK_SEASON_EVENTS[2026] || []).forEach((ev) => {
+          const rosterList = rosters[ev.key];
+          if (Array.isArray(rosterList) && rosterList.length > 0) {
+            const mergedSet = new Set([...(ev.teamNums || []), ...rosterList.map(Number).filter(Boolean)]);
+            ev.teamNums = Array.from(mergedSet);
+            ev.totalTeams = Math.max(ev.totalTeams || 0, ev.teamNums.length);
+          }
+        });
       } catch (e) {
         // Offline / local fallback without scouting-data.json
       }
@@ -3240,7 +3248,21 @@
       document.getElementById("btn-teams-h2h").className = `h-8 text-xs ${sub === "h2h" ? "seg-active" : "seg-idle"}`;
       document.getElementById("teams-roster-view").classList.toggle("hidden", sub !== "roster");
       document.getElementById("teams-h2h-view").classList.toggle("hidden", sub !== "h2h");
-      if (sub === "h2h") renderH2HCompare();
+      if (sub === "h2h") {
+        renderH2HCompare();
+        ensureH2HHistoriesLoaded();
+      }
+    }
+
+    async function ensureH2HHistoriesLoaded() {
+      const aNum = Number(state.h2hTeamA || document.getElementById("h2h-team-a")?.value || state.config.team);
+      const bNum = Number(state.h2hTeamB || document.getElementById("h2h-team-b")?.value || 2056);
+      const yr = state.config.year;
+      const [uA, uB] = await Promise.all([
+        fetchLiveTeamHistory(aNum, yr),
+        fetchLiveTeamHistory(bNum, yr)
+      ]);
+      if ((uA || uB) && state.teamsSubTab === "h2h") renderH2HCompare();
     }
 
     function setTeamFilter(f) {
@@ -3533,7 +3555,9 @@
           <span class="flex items-center gap-1 text-[#d4d4d8]"><span class="w-2 h-2 rounded-full bg-[#f59e0b]"></span>${escapeHtml(tB.team)}</span>`;
       }
       if (sub) {
-        const src = histA.source === "Statbotics v3" || histB.source === "Statbotics v3" ? "Statbotics v3" : "Offline Snapshot";
+        const src = (histA.isMatchLevel || histB.isMatchLevel)
+          ? "Statbotics Match-by-Match"
+          : (histA.source === "Statbotics v3" || histB.source === "Statbotics v3" ? "Statbotics v3" : "Offline Snapshot");
         sub.textContent = `${yr} season progression · ${src}`;
       }
 
@@ -3845,17 +3869,165 @@
       };
     }
 
-    // Fetch REAL documented Statbotics v3 endpoints:
-    //   GET /v3/team_events?team={team}&year={year}   -> epa.stats.{start, pre_elim, mean, max} + epa.total_points + time
-    //   GET /v3/matches?team={team}&year={year}       -> match-by-match pred vs result within each event
-    //   GET /v3/team_years?team={team}                -> career EPA over years
+    // Parse per-team lazy-loaded Statbotics match-by-match JSON (./data/history/{year}/{team}.json)
+    function parseStaticTeamHistory(raw, teamNum, requestedYear) {
+      if (!raw || !Array.isArray(raw.comps) || raw.comps.length === 0) return null;
+      const isCarryover = Number(requestedYear) !== Number(raw.year);
+      const comps = [];
+      const eventRows = [];
+      const seasonPoints = [];
+      let totalPlayed = 0;
+
+      raw.comps.forEach((c, idx) => {
+        const color = COMP_COLORS[idx % COMP_COLORS.length];
+        const compKey = sanitizeKey(c.key).toLowerCase();
+        const compName = c.name || compKey;
+        const compShort = c.short || shortCompName(compName);
+        const matches = Array.isArray(c.matches) ? c.matches : [];
+        if (matches.length === 0) return;
+
+        const qualCount = matches.filter((m) => !m.e).length;
+        const elimCount = matches.filter((m) => Boolean(m.e)).length;
+        totalPlayed += matches.length;
+
+        const startVal = Number(c.start ?? matches[0].pr ?? matches[0].po);
+        const preElimVal = Number(c.preElim ?? matches[Math.max(0, qualCount - 1)]?.po ?? matches[matches.length - 1].po);
+        const endVal = Number(c.end ?? matches[matches.length - 1].po);
+        const maxVal = Number(c.max ?? Math.max(startVal, ...matches.map((m) => Number(m.po))));
+
+        comps.push({
+          key: compKey,
+          name: compName,
+          short: compShort,
+          week: c.week || 0,
+          date: c.date || "",
+          time: c.time || 0,
+          rank: c.rank ?? null,
+          numTeams: c.numTeams ?? null,
+          record: c.record || "",
+          qualRecord: c.qualRecord || "",
+          elimRecord: c.elimRecord || "",
+          qualCount,
+          elimCount,
+          color
+        });
+
+        eventRows.push({
+          key: compKey,
+          name: compName,
+          short: compShort,
+          week: c.week || 0,
+          rank: c.rank ?? null,
+          numTeams: c.numTeams ?? null,
+          record: c.record || "",
+          start: Number(startVal.toFixed(1)),
+          preElim: Number(preElimVal.toFixed(1)),
+          end: Number(endVal.toFixed(1)),
+          max: Number(maxVal.toFixed(1)),
+          delta: Number((endVal - startVal).toFixed(1)),
+          qualCount,
+          elimCount,
+          color: color.hex
+        });
+
+        // Explicit event start anchor
+        seasonPoints.push({
+          compKey,
+          compName,
+          shortComp: compShort,
+          matchKey: `${compKey}_start`,
+          label: "Event Start",
+          shortLabel: "Start",
+          isStart: true,
+          isElim: false,
+          alliance: null,
+          ourScore: null,
+          oppScore: null,
+          result: "",
+          preEpa: Number(startVal.toFixed(1)),
+          epa: Number(startVal.toFixed(1)),
+          delta: 0,
+          predScore: null,
+          color: color.hex,
+          bg: color.bg
+        });
+
+        // Every individual Qual and Playoff match played by this team at this comp
+        matches.forEach((m) => {
+          const postEpa = Number(Number(m.po).toFixed(1));
+          const preEpa = m.pr != null ? Number(Number(m.pr).toFixed(1)) : postEpa;
+          const delta = m.d != null ? Number(Number(m.d).toFixed(1)) : Number((postEpa - preEpa).toFixed(1));
+          seasonPoints.push({
+            compKey,
+            compName,
+            shortComp: compShort,
+            matchKey: sanitizeKey(m.k || `${compKey}_${m.l}`),
+            label: m.l || "Match",
+            shortLabel: m.l || "Match",
+            isStart: false,
+            isElim: Boolean(m.e),
+            alliance: m.a === "r" ? "red" : (m.a === "b" ? "blue" : null),
+            ourScore: m.os != null ? Number(m.os) : null,
+            oppScore: m.xs != null ? Number(m.xs) : null,
+            result: m.w || "",
+            preEpa,
+            epa: postEpa,
+            delta,
+            predScore: m.ep != null ? Number(m.ep) : null,
+            color: color.hex,
+            bg: color.bg
+          });
+        });
+      });
+
+      if (seasonPoints.length < 2) return null;
+      const fallback = buildEpaHistory(teamNum, requestedYear);
+      return {
+        comps,
+        eventRows,
+        seasonPoints,
+        careerPoints: fallback.careerPoints,
+        totalPlayed,
+        isMatchLevel: true,
+        source: isCarryover
+          ? `Statbotics ${raw.year} Match-by-Match`
+          : "Statbotics Match-by-Match"
+      };
+    }
+
+    // Lazy-load team EPA history ONLY when user clicks a specific team or H2H pair:
+    //   1. Fast per-team static Statbotics match-by-match JSON: ./data/history/{year}/{team}.json (~6 KB)
+    //   2. Fallback live Statbotics v3 API: /v3/team_events + /v3/matches + /v3/team_years
     async function fetchLiveTeamHistory(teamNum, year) {
-      const hKey = getHistoryCacheKey(teamNum, year);
+      const cleanNum = Number(teamNum);
+      const hKey = getHistoryCacheKey(cleanNum, year);
+      const existing = state.profile.historyCache[hKey];
+      if (existing && (existing.isMatchLevel || existing.source === "Statbotics v3")) {
+        return false;
+      }
+
+      // 1. Try lazy-loaded per-team Statbotics match-by-match JSON first
+      const lookupYears = Number(year) === 2027 ? [2027, 2026] : [Number(year)];
+      for (const ly of lookupYears) {
+        try {
+          const res = await fetch(`./data/history/${encodeURIComponent(ly)}/${encodeURIComponent(cleanNum)}.json`);
+          if (res.ok) {
+            const raw = await res.json();
+            const parsed = parseStaticTeamHistory(raw, cleanNum, year);
+            if (parsed) {
+              state.profile.historyCache[hKey] = parsed;
+              return true;
+            }
+          }
+        } catch (e) {}
+      }
+
+      // 2. Fallback to live Statbotics v3 API (for future 2027 events or teams outside static cache)
       try {
         const [evRes, matchRes, tyRes] = await Promise.allSettled([
-          fetchWithTimeout(`https://api.statbotics.io/v3/team_events?team=${encodeURIComponent(teamNum)}&year=${encodeURIComponent(year)}`),
-          fetchWithTimeout(`https://api.statbotics.io/v3/matches?team=${encodeURIComponent(teamNum)}&year=${encodeURIComponent(year)}&limit=250`),
-          fetchWithTimeout(`https://api.statbotics.io/v3/team_years?team=${encodeURIComponent(teamNum)}&limit=15`)
+          fetchWithTimeout(`https://api.statbotics.io/v3/team_events?team=${encodeURIComponent(cleanNum)}&year=${encodeURIComponent(year)}`),
+          fetchWithTimeout(`https://api.statbotics.io/v3/matches?team=${encodeURIComponent(cleanNum)}&year=${encodeURIComponent(year)}&limit=250`),
+          fetchWithTimeout(`https://api.statbotics.io/v3/team_years?team=${encodeURIComponent(cleanNum)}&limit=15`)
         ]);
 
         const evList = evRes.status === "fulfilled" && Array.isArray(evRes.value) ? evRes.value : [];
@@ -4042,6 +4214,7 @@
       state.profile.selectedComp = "all";
       state.profile.activePointIndex = null;
       state.profile.showAllComments = false;
+      state.profile.showMatchLog = false;
 
       const t = getTeamInfo(cleanNum);
       document.getElementById("profile-nav-title").innerHTML = `
@@ -4056,17 +4229,22 @@
       screen.scrollTop = 0;
       syncBodyScrollLock();
 
-      const alreadyLive = state.profile.historyCache[hKey]?.source === "Statbotics v3";
+      const alreadyLoaded = Boolean(
+        state.profile.historyCache[hKey]?.isMatchLevel ||
+        state.profile.historyCache[hKey]?.source === "Statbotics v3"
+      );
+      state.profile.loadingHistory = !alreadyLoaded;
       if (!state.profile.historyCache[hKey]) {
         state.profile.historyCache[hKey] = buildEpaHistory(cleanNum, yr);
       }
       renderTeamProfileBody();
 
-      if (!alreadyLive) {
+      if (!alreadyLoaded) {
         const updated = await fetchLiveTeamHistory(cleanNum, yr);
-        if (updated && state.profile.team === cleanNum && state.config.year === yr) {
+        if (state.profile.team === cleanNum && state.config.year === yr) {
+          state.profile.loadingHistory = false;
           refreshTeamProfileChartOnly();
-          renderTeamsTab();
+          if (updated) renderTeamsTab();
         }
       }
     }
@@ -4074,6 +4252,7 @@
     function closeTeamProfile() {
       document.getElementById("team-profile-screen").classList.add("hidden");
       state.profile.team = null;
+      state.profile.loadingHistory = false;
       syncBodyScrollLock();
     }
 
@@ -4090,6 +4269,46 @@
       refreshTeamProfileChartOnly();
     }
 
+    function toggleProfileCompFilter(compKey) {
+      const clean = sanitizeKey(compKey).toLowerCase();
+      state.profile.selectedComp = state.profile.selectedComp === clean ? "all" : clean;
+      state.profile.activePointIndex = null;
+      refreshTeamProfileChartOnly();
+    }
+
+    function toggleProfileMatchLog() {
+      state.profile.showMatchLog = !state.profile.showMatchLog;
+      refreshTeamProfileChartOnly();
+    }
+
+    function selectChartMatchKey(matchKey) {
+      const teamNum = state.profile.team;
+      if (!teamNum) return;
+      const hKey = getHistoryCacheKey(teamNum, state.config.year);
+      const hist = state.profile.historyCache[hKey] || buildEpaHistory(teamNum, state.config.year);
+      const pts = getVisibleChartPoints(hist);
+      const idx = pts.findIndex((p) => p.matchKey === matchKey);
+      if (idx >= 0) {
+        state.profile.activePointIndex = idx;
+        renderEpaSvgChart(hist);
+        document.getElementById("profile-chart-card")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    }
+
+    function getVisibleChartPoints(hist) {
+      let pts = state.profile.mode === "career"
+        ? (hist.careerPoints || [])
+        : (hist.seasonPoints || []).filter((p) => state.profile.selectedComp === "all" || p.compKey === state.profile.selectedComp);
+      const seen = new Set();
+      return pts.filter((p) => {
+        if (!p || !Number.isFinite(p.epa)) return false;
+        const k = p.matchKey || `${p.compKey}_${p.label}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+    }
+
     function autoSaveTeamNote(teamNum) {
       const val = document.getElementById("profile-team-note")?.value || "";
       state.teamNotes[Number(teamNum)] = val;
@@ -4098,30 +4317,163 @@
       renderDiagnosticsCard();
     }
 
+    function renderProfileMatchLogHtml(hist) {
+      if (state.profile.mode !== "season") return "";
+      const pts = getVisibleChartPoints(hist).filter((p) => !p.isStart);
+      if (!pts.length) return "";
+
+      const isSingleComp = state.profile.selectedComp !== "all" || (hist.comps || []).length <= 1;
+      const isExpanded = isSingleComp || state.profile.showMatchLog;
+      const qualCnt = pts.filter((p) => !p.isElim).length;
+      const elimCnt = pts.filter((p) => p.isElim).length;
+      const summaryTag = `${qualCnt} Qual${qualCnt === 1 ? "" : "s"}${elimCnt ? ` · ${elimCnt} Playoff${elimCnt === 1 ? "" : "s"}` : ""}`;
+
+      if (!isExpanded) {
+        return `
+          <div class="pt-1">
+            <button onclick="toggleProfileMatchLog()" class="w-full py-2 px-3 btn-secondary text-xs flex items-center justify-between">
+              <span>Match-by-Match EPA Log (${pts.length} matches)</span>
+              <span class="text-[#71717a] text-[11px]">${escapeHtml(summaryTag)} ▾</span>
+            </button>
+          </div>`;
+      }
+
+      // Group matches by competition so multi-comp view stays clearly separated
+      const groups = [];
+      pts.forEach((p) => {
+        const last = groups[groups.length - 1];
+        if (last && last.compKey === p.compKey) last.items.push(p);
+        else groups.push({ compKey: p.compKey, shortComp: p.shortComp, compName: p.compName, color: p.color, items: [p] });
+      });
+
+      const activePts = getVisibleChartPoints(hist);
+      const activeKey = activePts[state.profile.activePointIndex ?? (activePts.length - 1)]?.matchKey || "";
+
+      const rowsHtml = groups.map((g) => {
+        let sawElim = false;
+        const headerHtml = !isSingleComp ? `
+          <div class="px-2.5 py-1.5 bg-[#0a0b0d] border-b border-[#1e2025] flex items-center justify-between text-[10px]">
+            <span class="flex items-center gap-1.5 font-semibold text-[#e4e4e7]">
+              <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${escapeHtml(g.color)}"></span>
+              ${escapeHtml(g.compName)}
+            </span>
+            <span class="text-[#71717a]">${g.items.length} matches</span>
+          </div>` : "";
+
+        const matchRowsHtml = g.items.map((p) => {
+          let playoffSep = "";
+          if (p.isElim && !sawElim) {
+            sawElim = true;
+            playoffSep = `
+              <div class="px-2.5 py-1 bg-[#18140d] border-y border-[#3b2d12] text-[9.5px] font-semibold uppercase tracking-wider text-[#f59e0b]">
+                Playoffs
+              </div>`;
+          }
+          const isSelected = p.matchKey === activeKey;
+          const bumpColor = p.alliance === "red" ? "#ef4444" : (p.alliance === "blue" ? "#3b82f6" : "#71717a");
+          const resCls = p.result === "W" ? "text-[#4ade80]" : (p.result === "L" ? "text-[#f87171]" : "text-[#a1a1aa]");
+          const scoreTxt = (p.ourScore != null && p.oppScore != null)
+            ? `<span class="font-semibold ${resCls}">${escapeHtml(p.result || "")}</span> <span class="text-[#d4d4d8]">${p.ourScore}–${p.oppScore}</span>`
+            : `<span class="text-[#71717a]">—</span>`;
+          const dCls = p.delta > 0.05 ? "text-[#4ade80]" : (p.delta < -0.05 ? "text-[#f87171]" : "text-[#71717a]");
+          const preTxt = p.preEpa != null ? `${fmtNum(p.preEpa, 1)} → ` : "";
+          return `${playoffSep}
+            <button type="button" onclick="selectChartMatchKey('${escapeHtml(p.matchKey)}')" class="w-full text-left grid grid-cols-12 px-2.5 py-1.5 items-center text-[11px] hover:bg-[#16181d] transition ${isSelected ? 'bg-[#171c26]' : ''}">
+              <span class="col-span-3 flex items-center gap-1.5 min-w-0">
+                ${p.isElim ? `<span class="w-1.5 h-1.5 rotate-45 bg-[#f59e0b] shrink-0"></span>` : `<span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${escapeHtml(p.color)}"></span>`}
+                <span class="font-medium ${p.isElim ? 'text-[#fbbf24]' : 'text-[#e4e4e7]'} truncate">${escapeHtml(p.label)}</span>
+              </span>
+              <span class="col-span-4 flex items-center gap-1.5 min-w-0 text-[11px]">
+                <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${bumpColor}"></span>
+                <span class="truncate">${scoreTxt}</span>
+              </span>
+              <span class="col-span-3 text-right text-[10.5px] text-[#a1a1aa] tabular-nums">
+                ${preTxt}<span class="font-semibold text-[#f4f4f5]">${fmtNum(p.epa, 1)}</span>
+              </span>
+              <span class="col-span-2 text-right font-semibold tabular-nums ${dCls}">
+                ${p.delta > 0 ? "+" : ""}${fmtNum(p.delta, 1)}
+              </span>
+            </button>`;
+        }).join("");
+
+        return headerHtml + matchRowsHtml;
+      }).join("");
+
+      const activeCompObj = (hist.comps || []).find((c) => sanitizeKey(c.key).toLowerCase() === state.profile.selectedComp);
+      const logTitle = activeCompObj
+        ? `${activeCompObj.short} · ${summaryTag}`
+        : `All Comps · ${summaryTag}`;
+
+      return `
+        <div class="pt-1">
+          <div class="flex items-center justify-between mb-1.5">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-[#71717a]">${escapeHtml(logTitle)}</div>
+            ${!isSingleComp ? `<button onclick="toggleProfileMatchLog()" class="text-[11px] text-[#3b82f6] font-medium hover:underline">Hide log ▴</button>` : `<span class="text-[10px] text-[#71717a]">Tap row to inspect</span>`}
+          </div>
+          <div class="border border-[#1e2025] rounded-lg overflow-hidden bg-[#0c0d0f]">
+            <div class="grid grid-cols-12 bg-[#0d0e10] px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#71717a] border-b border-[#1e2025]">
+              <span class="col-span-3">Match</span>
+              <span class="col-span-4">Result</span>
+              <span class="col-span-3 text-right">EPA</span>
+              <span class="col-span-2 text-right">Δ</span>
+            </div>
+            <div class="divide-y divide-[#1b1d22] max-h-64 overflow-y-auto">${rowsHtml}</div>
+          </div>
+        </div>`;
+    }
+
     function renderProfileChartCardHtml(hist) {
       const rows = hist.eventRows || [];
+      const visPts = getVisibleChartPoints(hist);
+      const playedPts = visPts.filter((p) => !p.isStart);
+      const firstVal = visPts.length ? visPts[0].epa : null;
+      const lastVal = visPts.length ? visPts[visPts.length - 1].epa : null;
+      const sliceDelta = (firstVal != null && lastVal != null) ? Number((lastVal - firstVal).toFixed(1)) : null;
+      const sliceDeltaCls = sliceDelta > 0.5 ? "text-[#4ade80]" : (sliceDelta < -0.5 ? "text-[#f87171]" : "text-[#a1a1aa]");
+      const hasElims = playedPts.some((p) => p.isElim);
+
+      const subtitleText = state.profile.loadingHistory
+        ? "Loading match-by-match history…"
+        : (state.profile.mode === "season" && hist.isMatchLevel
+          ? `Statbotics · ${hist.comps.length} comp${hist.comps.length === 1 ? "" : "s"} · ${hist.totalPlayed || playedPts.length} matches`
+          : `${hist.source} · Drag chart to inspect`);
+
       return `
         <div class="flex items-center justify-between gap-2">
-          <div>
+          <div class="min-w-0">
             <h2 class="text-sm font-semibold text-[#f4f4f5]">EPA Over Time</h2>
-            <p class="text-[11px] text-[#71717a]">${escapeHtml(hist.source)} · Drag chart to inspect</p>
+            <p class="text-[11px] text-[#71717a] truncate flex items-center gap-1.5">
+              ${state.profile.loadingHistory ? `<span class="w-1.5 h-1.5 rounded-full bg-[#3b82f6] animate-pulse shrink-0"></span>` : ""}
+              <span>${escapeHtml(subtitleText)}</span>
+            </p>
           </div>
-          <div class="flex seg-track">
+          <div class="flex seg-track shrink-0">
             <button onclick="setProfileMode('season')" class="px-2.5 py-1 text-[11px] ${state.profile.mode === "season" ? "seg-active" : "seg-idle"}">Season</button>
             <button onclick="setProfileMode('career')" class="px-2.5 py-1 text-[11px] ${state.profile.mode === "career" ? "seg-active" : "seg-idle"}">Career</button>
           </div>
         </div>
 
-        <div id="chart-readout" class="bg-[#0c0d0f] border border-[#1e2025] rounded-lg px-3 py-2 text-xs flex items-center justify-between gap-2 min-h-[44px]"></div>
+        <div id="chart-readout" class="bg-[#0c0d0f] border border-[#1e2025] rounded-lg px-3 py-2 text-xs flex items-center justify-between gap-2 min-h-[46px]"></div>
         <div id="epa-chart-container" class="w-full bg-[#0c0d0f] border border-[#1e2025] rounded-lg p-1.5 select-none touch-none"></div>
 
-        ${state.profile.mode === "season" && hist.comps.length > 1 ? `
+        ${state.profile.mode === "season" ? `
+          <div class="flex items-center justify-between gap-2 text-[10px] text-[#71717a] px-0.5">
+            <div class="flex items-center gap-3">
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#3b82f6] inline-block"></span>Qual</span>
+              ${hasElims ? `<span class="flex items-center gap-1"><span class="w-2 h-2 rotate-45 bg-[#f59e0b] inline-block"></span>Playoff</span>` : ""}
+            </div>
+            ${sliceDelta != null ? `<span class="font-medium ${sliceDeltaCls}">${state.profile.selectedComp === "all" ? "Season" : "Event"} ${sliceDelta > 0 ? "+" : ""}${sliceDelta.toFixed(1)} EPA</span>` : ""}
+          </div>` : ""}
+
+        ${state.profile.mode === "season" && hist.comps.length > 0 ? `
           <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
-            <button onclick="setProfileCompFilter('all')" class="h-7 px-2.5 text-[11px] whitespace-nowrap ${state.profile.selectedComp === "all" ? "btn-secondary-active" : "btn-secondary"}">All (${hist.comps.length})</button>
+            ${hist.comps.length > 1 ? `
+              <button onclick="setProfileCompFilter('all')" class="h-7 px-2.5 text-[11px] whitespace-nowrap ${state.profile.selectedComp === "all" ? "btn-secondary-active" : "btn-secondary"}">All Comps (${hist.comps.length})</button>` : ""}
             ${hist.comps.map((c) => {
               const cKey = sanitizeKey(c.key).toLowerCase();
+              const isActive = state.profile.selectedComp === cKey || (hist.comps.length === 1 && state.profile.selectedComp === "all");
               return `
-                <button onclick="setProfileCompFilter('${cKey}')" class="h-7 px-2.5 text-[11px] whitespace-nowrap flex items-center gap-1.5 ${state.profile.selectedComp === cKey ? "btn-secondary-active" : "btn-secondary"}">
+                <button onclick="setProfileCompFilter('${cKey}')" class="h-7 px-2.5 text-[11px] whitespace-nowrap flex items-center gap-1.5 ${isActive ? "btn-secondary-active" : "btn-secondary"}">
                   <span class="w-2 h-2 rounded-full shrink-0" style="background:${escapeHtml(c.color.hex)}"></span>
                   <span>${escapeHtml(c.short)}</span>
                 </button>`;
@@ -4130,7 +4482,10 @@
 
         ${state.profile.mode === "season" && rows.length > 0 ? `
           <div class="pt-1">
-            <div class="text-[10px] font-semibold uppercase tracking-wider text-[#71717a] mb-1.5">Statbotics Event Progression</div>
+            <div class="flex items-center justify-between mb-1.5">
+              <div class="text-[10px] font-semibold uppercase tracking-wider text-[#71717a]">Competitions Attended (${rows.length})</div>
+              ${rows.length > 1 ? `<span class="text-[10px] text-[#71717a]">Tap comp to zoom</span>` : ""}
+            </div>
             <div class="border border-[#1e2025] rounded-lg overflow-hidden text-xs">
               <div class="grid grid-cols-12 bg-[#0d0e10] px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#71717a] border-b border-[#1e2025]">
                 <span class="col-span-5">Event</span>
@@ -4141,22 +4496,34 @@
               </div>
               <div class="divide-y divide-[#1b1d22]">
                 ${rows.map((r) => {
+                  const rKey = sanitizeKey(r.key).toLowerCase();
+                  const isSel = state.profile.selectedComp === rKey;
                   const dCls = r.delta > 0.5 ? "text-[#4ade80]" : r.delta < -0.5 ? "text-[#f87171]" : "text-[#71717a]";
+                  const metaParts = [];
+                  if (r.week) metaParts.push(`Wk ${r.week}`);
+                  if (r.rank) metaParts.push(`#${r.rank}`);
+                  if (r.record) metaParts.push(r.record);
+                  const metaSub = metaParts.join(" · ");
                   return `
-                    <div class="grid grid-cols-12 px-2.5 py-1.5 items-center text-[11px]">
+                    <button type="button" onclick="toggleProfileCompFilter('${rKey}')" class="w-full text-left grid grid-cols-12 px-2.5 py-1.5 items-center text-[11px] hover:bg-[#16181d] transition ${isSel ? 'bg-[#171c26]' : ''}">
                       <span class="col-span-5 flex items-center gap-1.5 min-w-0">
                         <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${escapeHtml(r.color)}"></span>
-                        <span class="text-[#e4e4e7] truncate">${escapeHtml(r.short)}</span>
+                        <span class="min-w-0">
+                          <span class="block text-[#e4e4e7] font-medium truncate">${escapeHtml(r.short)}</span>
+                          ${metaSub ? `<span class="block text-[9.5px] text-[#71717a] truncate">${escapeHtml(metaSub)}</span>` : ""}
+                        </span>
                       </span>
-                      <span class="col-span-2 text-right text-[#a1a1aa]">${fmtNum(r.start, 1)}</span>
-                      <span class="col-span-2 text-right text-[#a1a1aa]">${fmtNum(r.preElim, 1)}</span>
-                      <span class="col-span-2 text-right font-semibold text-[#f4f4f5]">${fmtNum(r.end, 1)}</span>
-                      <span class="col-span-1 text-right font-medium ${dCls}">${r.delta > 0 ? "+" : ""}${Math.round(r.delta)}</span>
-                    </div>`;
+                      <span class="col-span-2 text-right text-[#a1a1aa] tabular-nums">${fmtNum(r.start, 1)}</span>
+                      <span class="col-span-2 text-right text-[#a1a1aa] tabular-nums">${fmtNum(r.preElim, 1)}</span>
+                      <span class="col-span-2 text-right font-semibold text-[#f4f4f5] tabular-nums">${fmtNum(r.end, 1)}</span>
+                      <span class="col-span-1 text-right font-medium tabular-nums ${dCls}">${r.delta > 0 ? "+" : ""}${Math.round(r.delta)}</span>
+                    </button>`;
                 }).join("")}
               </div>
             </div>
-          </div>` : ""}`;
+          </div>` : ""}
+
+        ${renderProfileMatchLogHtml(hist)}`;
     }
 
     function refreshTeamProfileChartOnly() {
@@ -4315,33 +4682,21 @@
       const container = document.getElementById("epa-chart-container");
       if (!container) return;
 
-      let pts = state.profile.mode === "career"
-        ? (hist.careerPoints || [])
-        : (hist.seasonPoints || []).filter((p) => state.profile.selectedComp === "all" || p.compKey === state.profile.selectedComp);
-
-      const seen = new Set();
-      pts = pts.filter((p) => {
-        if (!p || !Number.isFinite(p.epa)) return false;
-        const k = p.matchKey || `${p.compKey}_${p.label}`;
-        if (seen.has(k)) return false;
-        seen.add(k);
-        return true;
-      });
-
+      const pts = getVisibleChartPoints(hist);
       if (pts.length === 0) {
         container.innerHTML = `<div class="py-10 text-center text-xs text-[#71717a]">No EPA history points available.</div>`;
         return;
       }
 
-      const W = 540, H = 220;
-      const padL = 42, padR = 16, padT = 18, padB = 30;
+      const W = 540, H = 224;
+      const padL = 42, padR = 16, padT = 20, padB = 30;
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
 
       const vals = pts.map((p) => p.epa);
       const rawMin = Math.min(...vals);
       const rawMax = Math.max(...vals);
-      const pad = Math.max(12, (rawMax - rawMin) * 0.22);
+      const pad = Math.max(10, (rawMax - rawMin) * 0.22);
       const minV = Math.max(0, Math.floor((rawMin - pad) / 5) * 5);
       const maxV = Math.max(minV + 20, Math.ceil((rawMax + pad) / 5) * 5);
 
@@ -4349,12 +4704,15 @@
       const yFor = (v) => padT + plotH - ((v - minV) / (maxV - minV)) * plotH;
 
       let bandsSvg = "";
+      let elimMarkersSvg = "";
       const groups = [];
       pts.forEach((p, idx) => {
         const last = groups[groups.length - 1];
         if (last && last.compKey === p.compKey) last.end = idx;
         else groups.push({ compKey: p.compKey, short: p.shortComp, color: p.color, bg: p.bg, start: idx, end: idx });
       });
+
+      const isSingleCompAxis = state.profile.mode === "season" && groups.length === 1;
 
       groups.forEach((g, gi) => {
         const x1 = g.start === 0 ? padL : (xFor(g.start - 1) + xFor(g.start)) / 2;
@@ -4364,13 +4722,48 @@
         if (gi > 0) {
           bandsSvg += `<line x1="${x1.toFixed(1)}" y1="${padT}" x2="${x1.toFixed(1)}" y2="${padT + plotH}" stroke="#2c2e36" stroke-width="1" stroke-dasharray="3 3" />`;
         }
-        const labelX = (x1 + x2) / 2;
-        const maxChars = Math.max(5, Math.floor(bandW / 6.2));
-        const clippedLabel = g.short.length > maxChars ? g.short.slice(0, maxChars - 1) + "…" : g.short;
-        if (bandW >= 28) {
-          bandsSvg += `<text x="${labelX.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="${escapeHtml(g.color)}" font-size="9.5" font-weight="600">${escapeHtml(clippedLabel)}</text>`;
+
+        // Playoff boundary vertical divider inside each comp where Quals transition to Playoffs
+        let firstElimIdx = -1;
+        for (let i = g.start; i <= g.end; i++) {
+          if (pts[i].isElim) { firstElimIdx = i; break; }
+        }
+        if (firstElimIdx > g.start) {
+          const ex = (xFor(firstElimIdx - 1) + xFor(firstElimIdx)) / 2;
+          const poWidth = x2 - ex;
+          elimMarkersSvg += `<rect x="${ex.toFixed(1)}" y="${padT}" width="${Math.max(1, poWidth).toFixed(1)}" height="${plotH}" fill="rgba(245, 158, 11, 0.05)" />`;
+          elimMarkersSvg += `<line x1="${ex.toFixed(1)}" y1="${padT}" x2="${ex.toFixed(1)}" y2="${padT + plotH}" stroke="rgba(245, 158, 11, 0.45)" stroke-width="1" stroke-dasharray="2 2" />`;
+          if (poWidth >= 14 || isSingleCompAxis) {
+            const poLabel = isSingleCompAxis ? "PLAYOFFS" : "PO";
+            elimMarkersSvg += `<text x="${(ex + 2.5).toFixed(1)}" y="${padT + 9}" fill="#f59e0b" font-size="8" font-weight="700" opacity="0.9">${poLabel}</text>`;
+          }
+        }
+
+        if (!isSingleCompAxis) {
+          const labelX = (x1 + x2) / 2;
+          const maxChars = Math.max(5, Math.floor(bandW / 6.2));
+          const clippedLabel = g.short.length > maxChars ? g.short.slice(0, maxChars - 1) + "…" : g.short;
+          if (bandW >= 26) {
+            bandsSvg += `<text x="${labelX.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="${escapeHtml(g.color)}" font-size="9.5" font-weight="600">${escapeHtml(clippedLabel)}</text>`;
+          }
         }
       });
+
+      // In single-comp view, render real match tick labels along the X-axis (Start, QM 3, QM 8, SF1M1, ...)
+      if (isSingleCompAxis) {
+        const tickCount = Math.min(6, pts.length);
+        const tickIdxs = new Set([0, pts.length - 1]);
+        for (let k = 1; k < tickCount - 1; k++) {
+          tickIdxs.add(Math.round((k * (pts.length - 1)) / (tickCount - 1)));
+        }
+        Array.from(tickIdxs).sort((a, b) => a - b).forEach((idx) => {
+          const p = pts[idx];
+          const lbl = p.shortLabel || p.label;
+          const anchor = idx === 0 ? "start" : (idx === pts.length - 1 ? "end" : "middle");
+          const col = p.isElim ? "#f59e0b" : "#a1a1aa";
+          bandsSvg += `<text x="${xFor(idx).toFixed(1)}" y="${H - 8}" text-anchor="${anchor}" fill="${col}" font-size="9" font-weight="600">${escapeHtml(lbl)}</text>`;
+        });
+      }
 
       let gridSvg = "";
       for (let g = 0; g <= 4; g++) {
@@ -4396,14 +4789,25 @@
         }
       });
 
-      const dotR = pts.length > 26 ? 2.2 : 3.0;
-      const dotsSvg = pts.map((p, idx) =>
-        `<circle cx="${xFor(idx).toFixed(1)}" cy="${yFor(p.epa).toFixed(1)}" r="${dotR}" fill="${escapeHtml(p.color)}" stroke="#0c0d0f" stroke-width="1" />`
-      ).join("");
+      const dotR = pts.length > 36 ? 2.1 : (pts.length > 20 ? 2.6 : 3.2);
+      const dotsSvg = pts.map((p, idx) => {
+        const cx = xFor(idx);
+        const cy = yFor(p.epa);
+        if (p.isElim) {
+          const r = dotR + 1.0;
+          const poly = `${cx.toFixed(1)},${(cy - r).toFixed(1)} ${(cx + r).toFixed(1)},${cy.toFixed(1)} ${cx.toFixed(1)},${(cy + r).toFixed(1)} ${(cx - r).toFixed(1)},${cy.toFixed(1)}`;
+          return `<polygon points="${poly}" fill="#f59e0b" stroke="#0c0d0f" stroke-width="1" />`;
+        }
+        if (p.isStart) {
+          return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${dotR}" fill="#0c0d0f" stroke="${escapeHtml(p.color)}" stroke-width="1.5" />`;
+        }
+        return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${dotR}" fill="${escapeHtml(p.color)}" stroke="#0c0d0f" stroke-width="1" />`;
+      }).join("");
 
       container.innerHTML = `
         <svg id="epa-svg" viewBox="0 0 ${W} ${H}" class="w-full h-auto block cursor-crosshair">
           ${bandsSvg}
+          ${elimMarkersSvg}
           ${gridSvg}
           ${pathsSvg}
           ${dotsSvg}
@@ -4422,7 +4826,7 @@
         const ch = document.getElementById("chart-crosshair");
         const ad = document.getElementById("chart-active-dot");
         if (ch) { ch.setAttribute("x1", cx.toFixed(1)); ch.setAttribute("x2", cx.toFixed(1)); }
-        if (ad) { ad.setAttribute("cx", cx.toFixed(1)); ad.setAttribute("cy", cy.toFixed(1)); ad.setAttribute("stroke", pt.color); }
+        if (ad) { ad.setAttribute("cx", cx.toFixed(1)); ad.setAttribute("cy", cy.toFixed(1)); ad.setAttribute("stroke", pt.isElim ? "#f59e0b" : pt.color); }
         updateChartReadout(pt, clamped, pts.length);
       };
 
@@ -4456,21 +4860,42 @@
     function updateChartReadout(pt, idx = 0, total = 1) {
       const readout = document.getElementById("chart-readout");
       if (!readout || !pt) return;
-      const deltaHtml = pt.delta != null
-        ? `<span class="font-medium ${pt.delta >= 0 ? 'text-[#4ade80]' : 'text-[#f87171]'}">${pt.delta >= 0 ? "+" : ""}${pt.delta.toFixed(1)}</span>`
+      const dCls = pt.delta > 0.05 ? "text-[#4ade80]" : (pt.delta < -0.05 ? "text-[#f87171]" : "text-[#71717a]");
+      const deltaTxt = pt.isStart
+        ? `<span class="text-[#71717a]">Pre-event</span>`
+        : `<span class="text-[#71717a]">${pt.preEpa != null ? `Pre ${pt.preEpa.toFixed(1)} · ` : ""}</span><span class="font-semibold ${dCls}">${pt.delta > 0 ? "+" : ""}${pt.delta.toFixed(1)}</span>`;
+
+      const stageBadge = pt.isElim
+        ? `<span class="px-1.5 py-0.5 rounded bg-[#271d0b] border border-[#523910] text-[#fbbf24] text-[9px] font-semibold uppercase tracking-wider shrink-0">Playoff</span>`
+        : (!pt.isStart && state.profile.mode === "season"
+          ? `<span class="px-1.5 py-0.5 rounded bg-[#151821] border border-[#242a38] text-[#93c5fd] text-[9px] font-semibold uppercase tracking-wider shrink-0">Qual</span>`
+          : "");
+
+      const bumpDot = pt.alliance === "red"
+        ? `<span class="w-1.5 h-1.5 rounded-full bg-[#ef4444] inline-block shrink-0"></span>`
+        : (pt.alliance === "blue" ? `<span class="w-1.5 h-1.5 rounded-full bg-[#3b82f6] inline-block shrink-0"></span>` : "");
+      const resCls = pt.result === "W" ? "text-[#4ade80]" : (pt.result === "L" ? "text-[#f87171]" : "text-[#a1a1aa]");
+      const scorePart = (pt.ourScore != null && pt.oppScore != null)
+        ? ` · ${bumpDot} <span class="font-semibold ${resCls}">${escapeHtml(pt.result)}</span> <span class="text-[#d4d4d8]">${pt.ourScore}–${pt.oppScore}</span>`
         : "";
+
       readout.innerHTML = `
         <div class="flex items-center gap-2 min-w-0">
-          <span class="w-2 h-2 rounded-full shrink-0" style="background:${escapeHtml(pt.color)}"></span>
+          <span class="w-2 h-2 ${pt.isElim ? 'rotate-45' : 'rounded-full'} shrink-0" style="background:${escapeHtml(pt.isElim ? '#f59e0b' : pt.color)}"></span>
           <div class="min-w-0">
-            <div class="text-xs font-medium text-[#f4f4f5] truncate">${escapeHtml(pt.compName)}</div>
-            <div class="text-[10px] text-[#71717a] truncate">${escapeHtml(pt.label)} · ${idx + 1}/${total}</div>
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-xs font-medium text-[#f4f4f5] truncate">${escapeHtml(pt.compName)}</span>
+              ${stageBadge}
+            </div>
+            <div class="text-[10.5px] text-[#71717a] truncate flex items-center gap-1">
+              <span class="text-[#d4d4d8] font-medium">${escapeHtml(pt.label)}</span>${scorePart}<span>· ${idx + 1}/${total}</span>
+            </div>
           </div>
         </div>
         <div class="shrink-0 text-right">
-          <span class="font-semibold text-[#f4f4f5] text-sm">${pt.epa.toFixed(1)}</span>
+          <span class="font-semibold text-[#f4f4f5] text-sm tabular-nums">${pt.epa.toFixed(1)}</span>
           <span class="text-[10px] text-[#71717a] ml-0.5">EPA</span>
-          <div class="text-[10px]">${deltaHtml}</div>
+          <div class="text-[10px] tabular-nums">${deltaTxt}</div>
         </div>`;
     }
 
