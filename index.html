@@ -2261,12 +2261,18 @@
 
       const renderTeamRow = (t) => {
         const isMe = t.team === team;
+        const meRowCls = isMe
+          ? (a.isRed
+              ? "bg-[#ef4444]/15 border-l-2 border-[#ef4444] pl-[10px]"
+              : "bg-[#1d4ed8]/15 border-l-2 border-[#3b82f6] pl-[10px]")
+          : "";
+        const meSubCls = isMe ? (a.isRed ? "text-[#fca5a5]" : "text-[#93c5fd]") : "text-[#71717a]";
         return `
           <button type="button" onclick="event.stopPropagation(); openTeamProfile(${Number(t.team)})"
-            class="w-full px-3 py-1.5 flex items-center justify-between gap-2 text-left transition hover:bg-[#191b20] ${isMe ? 'bg-[#1d4ed8]/15 border-l-2 border-[#3b82f6] pl-[10px]' : ''}">
+            class="w-full px-3 py-1.5 flex items-center justify-between gap-2 text-left transition hover:bg-[#191b20] ${meRowCls}">
             <div class="min-w-0">
               <div class="text-xs font-semibold leading-tight ${isMe ? 'text-white' : 'text-[#e4e4e7]'}">${escapeHtml(t.team)}</div>
-              <div class="text-[10px] ${isMe ? 'text-[#93c5fd]' : 'text-[#71717a]'} truncate">${escapeHtml(t.name)}</div>
+              <div class="text-[10px] ${meSubCls} truncate">${escapeHtml(t.name)}</div>
             </div>
             <span class="text-xs font-medium shrink-0 ${isMe ? 'text-white' : 'text-[#a1a1aa]'}">${fmtNum(t.epa, 1)}</span>
           </button>`;
@@ -2283,16 +2289,48 @@
       const clickHandler = opts.onClick || `openMatchBrief('${safeMatchKey}')`;
       const hasNote = Boolean(state.matchNotes[safeMatchKey] || state.matchTags[safeMatchKey]?.length);
 
+      const bumperTag = a.isRed
+        ? `<span class="text-[10px] font-semibold uppercase tracking-wider text-[#f87171] shrink-0">Red</span>`
+        : `<span class="text-[10px] font-semibold uppercase tracking-wider text-[#60a5fa] shrink-0">Blue</span>`;
+
+      const winToneText = a.winPct >= 55 ? "text-[#4ade80]" : a.winPct <= 45 ? "text-[#f87171]" : "text-[#eab308]";
+      const winToneBar = a.winPct >= 55 ? "bg-[#22c55e]" : a.winPct <= 45 ? "bg-[#ef4444]" : "bg-[#eab308]";
+      const roundedMargin = Math.round(a.margin);
+      const marginPhrase = roundedMargin > 0
+        ? `by +${roundedMargin} pts`
+        : roundedMargin < 0
+          ? `down ${Math.abs(roundedMargin)} pts`
+          : "projected even";
+      const marginTone = roundedMargin > 0 ? "text-[#e4e4e7]" : roundedMargin < 0 ? "text-[#fca5a5]" : "text-[#a1a1aa]";
+      const cardAccentBorder = opts.highlight
+        ? (a.isRed ? "border-l-2 border-l-[#ef4444]" : "border-l-2 border-l-[#3b82f6]")
+        : "";
+
       return `
-        <article onclick="${clickHandler}" class="panel overflow-hidden cursor-pointer hover:border-[#343741] transition ${opts.highlight ? 'border-l-2 border-l-[#3b82f6]' : ''}">
-          <!-- Top Bar -->
+        <article onclick="${clickHandler}" class="panel overflow-hidden cursor-pointer hover:border-[#343741] transition ${cardAccentBorder}">
+          <!-- Top Bar: Match #, Bumper Color, Actual Score / Time -->
           <div class="px-3 py-2 border-b border-[#1b1d22] flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0">
               <span class="text-[13px] font-semibold text-[#f4f4f5] truncate">${escapeHtml(matchLabel)}</span>
-              <span class="text-[11px] font-medium ${a.outlookTextCls} shrink-0">${escapeHtml(a.outlook)} ${fmtEdge(a.margin)}</span>
-              ${hasNote ? '<span class="w-1.5 h-1.5 rounded-full bg-[#3b82f6] shrink-0" title="Saved note"></span>' : ""}
+              <span class="w-1.5 h-1.5 rounded-full shrink-0 ${ourDotCls}"></span>
+              ${bumperTag}
+              ${hasNote ? '<span class="w-1.5 h-1.5 rounded-full bg-[#e4e4e7] shrink-0" title="Saved note"></span>' : ""}
             </div>
             <div class="shrink-0">${rightStatus}</div>
+          </div>
+
+          <!-- Win % & Point Margin Strip -->
+          <div class="px-3 py-2 border-b border-[#1b1d22] bg-[#0e0f11] space-y-1.5">
+            <div class="flex items-baseline justify-between gap-2">
+              <div class="flex items-baseline gap-1.5 min-w-0">
+                <span class="text-[14px] font-bold ${winToneText}">${a.winPct}% Win</span>
+                <span class="text-xs font-medium ${marginTone}">${escapeHtml(marginPhrase)}</span>
+              </div>
+              <span class="text-[11px] text-[#71717a] shrink-0">Proj <strong class="font-semibold text-[#e4e4e7]">${Math.round(a.our.epa)}</strong>–${Math.round(a.opp.epa)}</span>
+            </div>
+            <div class="h-1 w-full bg-[#1b1d22] rounded-full overflow-hidden">
+              <div class="h-full rounded-full ${winToneBar}" style="width:${a.winPct}%"></div>
+            </div>
           </div>
 
           <!-- 2-Column Alliance Table -->
@@ -2326,7 +2364,7 @@
               ${edgeTxt("Tele", a.teleEdge)}
               ${edgeTxt("End", a.endEdge)}
             </div>
-            <span class="text-[#71717a]">Win <strong class="font-semibold ${a.winPct >= 50 ? 'text-[#e4e4e7]' : 'text-[#a1a1aa]'}">${a.winPct}%</strong></span>
+            <span class="text-[10px] text-[#71717a]">Tap for details</span>
           </div>
         </article>`;
     }
@@ -2937,22 +2975,18 @@
       const safeKey = sanitizeKey(m.key);
       const involvesUs = (m.red || []).includes(myTeam) || (m.blue || []).includes(myTeam);
       const a = involvesUs ? analyzeMatch(m) : (() => {
-        const red = sumAlliance(m.red);
-        const blue = sumAlliance(m.blue);
-        const margin = Number((red.epa - blue.epa).toFixed(1));
-        const outlook = margin >= 25 ? "Red Fav" : margin <= -25 ? "Blue Fav" : "Even";
-        const outlookTextCls = margin >= 25 ? "text-[#f87171]" : margin <= -25 ? "text-[#60a5fa]" : "text-[#eab308]";
+        const pred = computeMatchPrediction(m.red, m.blue);
+        const outlook = pred.margin >= 25 ? "Red Fav" : pred.margin <= -25 ? "Blue Fav" : "Even";
+        const outlookTextCls = pred.margin >= 25 ? "text-[#f87171]" : pred.margin <= -25 ? "text-[#60a5fa]" : "text-[#eab308]";
         return {
           isRed: true,
-          our: red,
-          opp: blue,
-          ourTeams: red.teams,
-          oppTeams: blue.teams,
-          margin,
+          ...pred,
+          ourTeams: pred.our.teams,
+          oppTeams: pred.opp.teams,
           outlook,
           outlookTextCls,
-          primaryThreat: [...blue.teams].sort((x, y) => (y.epa || 0) - (x.epa || 0))[0] || { team: 0, epa: 0 },
-          topPartner: [...red.teams].sort((x, y) => (y.epa || 0) - (x.epa || 0))[0] || null
+          primaryThreat: [...pred.opp.teams].sort((x, y) => (y.epa || 0) - (x.epa || 0))[0] || { team: 0, epa: 0 },
+          topPartner: [...pred.our.teams].sort((x, y) => (y.epa || 0) - (x.epa || 0))[0] || null
         };
       })();
 
@@ -2965,9 +2999,23 @@
       const leftBarCls = leftIsRed ? "bg-[#ef4444]" : "bg-[#3b82f6]";
       const rightBarCls = leftIsRed ? "bg-[#3b82f6]" : "bg-[#ef4444]";
 
+      const roundedMargin = Math.round(a.margin);
+      const modalWinLabel = involvesUs
+        ? `${a.winPct}% Win`
+        : (a.winPct >= 50 ? `Red ${a.winPct}%` : `Blue ${100 - a.winPct}%`);
+      const modalMarginLabel = involvesUs
+        ? (roundedMargin > 0 ? `by +${roundedMargin} pts` : roundedMargin < 0 ? `down ${Math.abs(roundedMargin)} pts` : "projected even")
+        : (roundedMargin > 0 ? `Red by +${roundedMargin} pts` : roundedMargin < 0 ? `Blue by +${Math.abs(roundedMargin)} pts` : "projected even");
+      const modalWinCls = involvesUs
+        ? (a.winPct >= 55 ? "text-[#4ade80]" : a.winPct <= 45 ? "text-[#f87171]" : "text-[#eab308]")
+        : (roundedMargin > 0 ? "text-[#f87171]" : roundedMargin < 0 ? "text-[#60a5fa]" : "text-[#eab308]");
+      const modalBarCls = involvesUs
+        ? (a.winPct >= 55 ? "bg-[#22c55e]" : a.winPct <= 45 ? "bg-[#ef4444]" : "bg-[#eab308]")
+        : (roundedMargin >= 0 ? "bg-[#ef4444]" : "bg-[#3b82f6]");
+
       document.getElementById("modal-match-header").innerHTML = `
         <span class="text-sm font-semibold text-[#f4f4f5] truncate">${escapeHtml(title)}</span>
-        <span class="text-xs font-medium shrink-0 ${a.outlookTextCls}">${escapeHtml(a.outlook)} ${fmtEdge(a.margin)}</span>`;
+        <span class="text-xs font-semibold shrink-0 ${modalWinCls}">${escapeHtml(modalWinLabel)}</span>`;
 
       const h2hBar = (label, leftVal, rightVal) => {
         const maxV = Math.max(leftVal, rightVal, 1);
@@ -2988,11 +3036,14 @@
           </div>`;
       };
 
-      const renderRosterRow = (t) => {
+      const renderRosterRow = (t, isRedSide) => {
         const isMe = t.team === myTeam;
+        const meCls = isMe
+          ? (isRedSide ? "bg-[#ef4444]/15 border-l-2 border-[#ef4444]" : "bg-[#1d4ed8]/15 border-l-2 border-[#3b82f6]")
+          : "";
         return `
           <button type="button" onclick="closeModal('match-modal'); openTeamProfile(${Number(t.team)})"
-            class="w-full text-left px-3 py-2 flex items-center justify-between gap-2 transition hover:bg-[#191b20] ${isMe ? 'bg-[#1d4ed8]/15 border-l-2 border-[#3b82f6]' : ''}">
+            class="w-full text-left px-3 py-2 flex items-center justify-between gap-2 transition hover:bg-[#191b20] ${meCls}">
             <div class="min-w-0">
               <div class="text-xs font-semibold text-[#f4f4f5]">${escapeHtml(t.team)} <span class="font-normal text-[#71717a]">${escapeHtml(t.name)}</span></div>
               <div class="text-[11px] text-[#71717a] mt-0.5">Auto ${fmtNum(t.auto, 1)} · Tele ${fmtNum(t.teleop, 1)} · End ${fmtNum(t.endgame, 1)}</div>
@@ -3006,6 +3057,19 @@
       const isRealKey = !String(safeKey).startsWith("hypo_");
 
       document.getElementById("modal-match-body").innerHTML = `
+        <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg p-3.5 space-y-2">
+          <div class="flex items-baseline justify-between gap-2">
+            <div>
+              <span class="text-lg font-bold ${modalWinCls}">${escapeHtml(modalWinLabel)}</span>
+              <span class="text-xs font-medium text-[#d4d4d8] ml-1.5">${escapeHtml(modalMarginLabel)}</span>
+            </div>
+            <div class="text-xs text-[#71717a]">Proj <strong class="text-[#f4f4f5] font-semibold">${Math.round(a.our.epa)}</strong>–${Math.round(a.opp.epa)}</div>
+          </div>
+          <div class="h-1.5 w-full bg-[#1b1d22] rounded-full overflow-hidden">
+            <div class="h-full rounded-full ${modalBarCls}" style="width:${a.winPct}%"></div>
+          </div>
+        </div>
+
         <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg p-3.5 space-y-2.5">
           <div class="flex items-center justify-between text-[11px] font-medium">
             <span class="${leftTextCls}">${escapeHtml(leftLabel)}</span>
@@ -3019,12 +3083,12 @@
 
         <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg overflow-hidden">
           <div class="px-3 py-1.5 border-b border-[#1b1d22] text-[10px] font-semibold uppercase tracking-wider ${leftTextCls}">${escapeHtml(leftLabel)}</div>
-          <div class="divide-y divide-[#1b1d22]">${a.ourTeams.map(renderRosterRow).join("")}</div>
+          <div class="divide-y divide-[#1b1d22]">${a.ourTeams.map((t) => renderRosterRow(t, leftIsRed)).join("")}</div>
         </div>
 
         <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg overflow-hidden">
           <div class="px-3 py-1.5 border-b border-[#1b1d22] text-[10px] font-semibold uppercase tracking-wider ${rightTextCls}">${escapeHtml(rightLabel)}</div>
-          <div class="divide-y divide-[#1b1d22]">${a.oppTeams.map(renderRosterRow).join("")}</div>
+          <div class="divide-y divide-[#1b1d22]">${a.oppTeams.map((t) => renderRosterRow(t, !leftIsRed)).join("")}</div>
         </div>
 
         <div class="space-y-2">
