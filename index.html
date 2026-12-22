@@ -1122,9 +1122,81 @@
         mode: "season",
         selectedComp: "all",
         historyCache: {},
-        activePointIndex: null
+        activePointIndex: null,
+        showAllComments: false
+      },
+      scoutingDb: {
+        meta: null,
+        statbotics: {},
+        epaHistory: {},
+        scouting: {}
       }
     };
+
+    function getTeamScouting(teamNum) {
+      return state.scoutingDb?.scouting?.[String(Number(teamNum))] || null;
+    }
+
+    function formatScoutingSummaryLine(sc) {
+      if (!sc) return "";
+      const parts = [];
+      const p = sc.pit || {};
+      const st = sc.stats || {};
+      if (p.drivetrain) parts.push(p.drivetrain);
+      if (p.shooter) parts.push(p.shooter);
+      if (p.hopper) parts.push(`Hopper ${p.hopper}`);
+      if (p.traversal) parts.push(p.traversal);
+      if (st.defAvg != null) parts.push(`Def ${st.defAvg}/5`);
+      if (st.climbPct != null && st.climbPct > 0) parts.push(`Climb ${st.climbPct}%`);
+      return parts.slice(0, 4).join(" · ");
+    }
+
+    async function loadScoutingDatabase() {
+      try {
+        const res = await fetch("./scouting-data.json");
+        if (!res.ok) return;
+        const db = await res.json();
+        if (!db || typeof db !== "object") return;
+        state.scoutingDb = {
+          meta: db.meta || null,
+          statbotics: db.statbotics || {},
+          epaHistory: db.epaHistory || {},
+          scouting: db.scouting || {}
+        };
+
+        // Merge real 2026 Milstein Statbotics team stats into offline catalog (preserving hometown city)
+        const milEvent = (FALLBACK_SEASON_EVENTS[2026] || []).find((e) => e.key === "2026mil");
+        const milSet = new Set(milEvent ? milEvent.teamNums : []);
+        Object.values(state.scoutingDb.statbotics).forEach((sb) => {
+          const num = Number(sb.team);
+          if (!num) return;
+          const prev = FALLBACK_TEAMS_CATALOG[num] || {};
+          FALLBACK_TEAMS_CATALOG[num] = {
+            ...prev,
+            team: num,
+            name: sb.name || prev.name || `Team ${num}`,
+            city: prev.city || "",
+            epa: sb.epa,
+            auto: sb.auto,
+            teleop: sb.teleop,
+            endgame: sb.endgame,
+            epaStart: sb.epaStart,
+            epaPreElim: sb.epaPreElim,
+            epaMean: sb.epaMean,
+            epaMax: sb.epaMax,
+            rank: sb.rank ?? prev.rank ?? null,
+            record: sb.record || prev.record || null
+          };
+          milSet.add(num);
+        });
+        if (milEvent) {
+          milEvent.teamNums = Array.from(milSet);
+          milEvent.totalTeams = Math.max(milEvent.totalTeams || 75, milEvent.teamNums.length);
+        }
+      } catch (e) {
+        // Offline / local fallback without scouting-data.json
+      }
+    }
 
     function getHistoryCacheKey(teamNum, year = state.config.year) {
       return `${Number(teamNum)}_${Number(year)}`;
@@ -3041,12 +3113,14 @@
         const meCls = isMe
           ? (isRedSide ? "bg-[#ef4444]/15 border-l-2 border-[#ef4444]" : "bg-[#1d4ed8]/15 border-l-2 border-[#3b82f6]")
           : "";
+        const scoutLine = formatScoutingSummaryLine(getTeamScouting(t.team));
         return `
           <button type="button" onclick="closeModal('match-modal'); openTeamProfile(${Number(t.team)})"
             class="w-full text-left px-3 py-2 flex items-center justify-between gap-2 transition hover:bg-[#191b20] ${meCls}">
             <div class="min-w-0">
               <div class="text-xs font-semibold text-[#f4f4f5]">${escapeHtml(t.team)} <span class="font-normal text-[#71717a]">${escapeHtml(t.name)}</span></div>
               <div class="text-[11px] text-[#71717a] mt-0.5">Auto ${fmtNum(t.auto, 1)} · Tele ${fmtNum(t.teleop, 1)} · End ${fmtNum(t.endgame, 1)}</div>
+              ${scoutLine ? `<div class="text-[10px] text-[#a1a1aa] mt-0.5 truncate">${escapeHtml(scoutLine)}</div>` : ""}
             </div>
             <span class="text-xs font-semibold text-[#e4e4e7] shrink-0">${fmtNum(t.epa, 1)}</span>
           </button>`;
@@ -3285,6 +3359,9 @@
           if (t.partnerMatches.length) relParts.push(`<span class="text-[#4ade80]">P: ${escapeHtml(t.partnerMatches.slice(0, 3).join(", "))}</span>`);
           if (t.oppMatches.length) relParts.push(`<span class="text-[#f87171]">O: ${escapeHtml(t.oppMatches.slice(0, 3).join(", "))}</span>`);
 
+          const sc = getTeamScouting(t.team);
+          const shortSpec = [sc?.pit?.drivetrain, sc?.pit?.shooter].filter(Boolean).join(" · ");
+
           return `
             <div onclick="openTeamProfile(${Number(t.team)})"
               class="px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer hover:bg-[#17181c] transition ${isMe ? 'bg-[#1d4ed8]/12 border-l-2 border-l-[#3b82f6] pl-[10px]' : ''}">
@@ -3294,7 +3371,7 @@
                   <span class="text-xs text-[#a1a1aa] truncate">${escapeHtml(t.name)}</span>
                   ${state.teamNotes[t.team] ? '<span class="w-1.5 h-1.5 rounded-full bg-[#3b82f6] shrink-0"></span>' : ""}
                 </div>
-                ${relParts.length ? `<div class="text-[10px] mt-0.5 flex items-center gap-2 flex-wrap">${relParts.join("")}</div>` : `<div class="text-[10px] text-[#52525b] mt-0.5">A ${fmtNum(t.auto, 0)} · T ${fmtNum(t.teleop, 0)} · E ${fmtNum(t.endgame, 0)}</div>`}
+                ${relParts.length ? `<div class="text-[10px] mt-0.5 flex items-center gap-2 flex-wrap">${relParts.join("")}${shortSpec ? `<span class="text-[#71717a]">· ${escapeHtml(shortSpec)}</span>` : ""}</div>` : `<div class="text-[10px] text-[#52525b] mt-0.5 truncate">A ${fmtNum(t.auto, 0)} · T ${fmtNum(t.teleop, 0)} · E ${fmtNum(t.endgame, 0)}${shortSpec ? ` · <span class="text-[#71717a]">${escapeHtml(shortSpec)}</span>` : ""}</div>`}
               </div>
 
               <div class="flex items-center gap-3 shrink-0">
@@ -3403,6 +3480,28 @@
       };
 
       const out = document.getElementById("h2h-output");
+      const scA = getTeamScouting(aNum);
+      const scB = getTeamScouting(bNum);
+      const specRow = (label, vA, vB) => {
+        if (!vA && !vB) return "";
+        return `
+          <div class="grid grid-cols-3 items-center py-1.5 text-[11px]">
+            <span class="text-[#e4e4e7] font-medium truncate">${escapeHtml(vA || "—")}</span>
+            <span class="text-center text-[#71717a] text-[10px] uppercase tracking-wider">${escapeHtml(label)}</span>
+            <span class="text-right text-[#e4e4e7] font-medium truncate">${escapeHtml(vB || "—")}</span>
+          </div>`;
+      };
+      const scoutRowsHtml = (scA || scB) ? [
+        specRow("Drivetrain", scA?.pit?.drivetrain, scB?.pit?.drivetrain),
+        specRow("Shooter", scA?.pit?.shooter, scB?.pit?.shooter),
+        specRow("Hopper", scA?.pit?.hopper, scB?.pit?.hopper),
+        specRow("Traversal", scA?.pit?.traversal, scB?.pit?.traversal),
+        specRow("Defense", scA?.stats?.defAvg != null ? `${scA.stats.defAvg}/5` : "", scB?.stats?.defAvg != null ? `${scB.stats.defAvg}/5` : ""),
+        specRow("Aggression", scA?.stats?.aggAvg != null ? `${scA.stats.aggAvg}/5` : "", scB?.stats?.aggAvg != null ? `${scB.stats.aggAvg}/5` : ""),
+        specRow("Climb %", scA?.stats?.climbPct != null ? `${scA.stats.climbPct}%` : "", scB?.stats?.climbPct != null ? `${scB.stats.climbPct}%` : ""),
+        specRow("Broken Auto", scA?.stats?.brokenAutoPct != null ? `${scA.stats.brokenAutoPct}%` : "", scB?.stats?.brokenAutoPct != null ? `${scB.stats.brokenAutoPct}%` : "")
+      ].filter(Boolean).join("") : "";
+
       if (out) {
         out.innerHTML = `
           <div class="flex items-center justify-between text-xs pb-2 border-b border-[#1e2025] gap-2">
@@ -3414,7 +3513,12 @@
             ${bar("Auto", tA.auto, tB.auto)}
             ${bar("Teleop", tA.teleop, tB.teleop)}
             ${bar("Endgame", tA.endgame, tB.endgame)}
-          </div>`;
+          </div>
+          ${scoutRowsHtml ? `
+            <div class="pt-2 border-t border-[#1e2025]">
+              <div class="text-[10px] font-semibold uppercase tracking-wider text-[#71717a] mb-1">4907 Scouters Comparison</div>
+              <div class="divide-y divide-[#1b1d22]">${scoutRowsHtml}</div>
+            </div>` : ""}`;
       }
 
       // Render H2H EPA Over Time Overlay Chart
@@ -3519,6 +3623,9 @@
       const compsMeta = [];
       const eventRows = [];
       const seasonPoints = [];
+      const realSheetHistory = state.scoutingDb?.epaHistory?.[String(teamNum)] || null;
+      const realSheetSb = state.scoutingDb?.statbotics?.[String(teamNum)] || null;
+      let usedRealSheetHistory = false;
 
       if (teamEvents.length > 0) {
         // Compute clean event progression across all comps this team attended (1..4 comps)
@@ -3530,8 +3637,6 @@
         teamEvents.forEach((group, ci) => {
           const color = COMP_COLORS[ci % COMP_COLORS.length];
           const compShort = group.ev.short || shortCompName(group.ev.name);
-          const evTargetEnd = baseStart + ((currentEpa - baseStart) * (ci + 1)) / nComps;
-          const evStart = Number(running.toFixed(1));
 
           compsMeta.push({
             key: group.ev.key,
@@ -3540,6 +3645,53 @@
             time: group.ev.time || 0,
             color
           });
+
+          // Use 100% REAL Statbotics match-by-match EPA history from the 4907 Scouters Sheet for 2026mil!
+          if (group.ev.key === "2026mil" && Array.isArray(realSheetHistory) && realSheetHistory.length >= 2) {
+            usedRealSheetHistory = true;
+            const totalPts = realSheetHistory.length;
+            realSheetHistory.forEach((val, idx) => {
+              const rounded = Number(Number(val).toFixed(1));
+              const prevEpa = seasonPoints.length ? seasonPoints[seasonPoints.length - 1].epa : null;
+              const offsetFromEnd = totalPts - 1 - idx;
+              const lbl = offsetFromEnd === 0 ? "Latest Statbotics EPA" : `Statbotics -${offsetFromEnd}`;
+              seasonPoints.push({
+                compKey: group.ev.key,
+                compName: group.ev.name,
+                shortComp: compShort,
+                matchKey: `${group.ev.key}_sb_${idx}`,
+                label: lbl,
+                epa: rounded,
+                delta: prevEpa != null ? Number((rounded - prevEpa).toFixed(1)) : 0,
+                color: color.hex,
+                bg: color.bg
+              });
+            });
+
+            const evStartVal = realSheetSb?.epaStart ?? realSheetHistory[0];
+            const evPreVal = realSheetSb?.epaPreElim ?? realSheetHistory[Math.max(0, Math.floor(totalPts * 0.75))];
+            const evEndVal = realSheetSb?.epa ?? realSheetHistory[totalPts - 1];
+            const evMaxVal = realSheetSb?.epaMax ?? Math.max(...realSheetHistory);
+            running = evEndVal;
+
+            eventRows.push({
+              key: group.ev.key,
+              name: group.ev.name,
+              short: compShort,
+              start: Number(evStartVal.toFixed(1)),
+              preElim: Number(evPreVal.toFixed(1)),
+              end: Number(evEndVal.toFixed(1)),
+              max: Number(evMaxVal.toFixed(1)),
+              delta: Number((evEndVal - evStartVal).toFixed(1)),
+              color: color.hex
+            });
+            return;
+          }
+
+          const evTargetEnd = (ci === nComps - 2 && realSheetHistory && realSheetHistory.length >= 2)
+            ? realSheetHistory[0]
+            : (baseStart + ((currentEpa - baseStart) * (ci + 1)) / nComps);
+          const evStart = Number(running.toFixed(1));
 
           const rawPts = [{ label: "Event Start", rawEpa: evStart, matchKey: `${group.ev.key}_start` }];
 
@@ -3685,7 +3837,11 @@
         eventRows,
         seasonPoints,
         careerPoints,
-        source: isPreseasonCarryover ? "2026 Baseline (Pre-Season)" : "Offline Snapshot"
+        source: isPreseasonCarryover
+          ? "2026 Baseline (Pre-Season)"
+          : usedRealSheetHistory
+            ? "Statbotics EPA (4907 Sheet)"
+            : "Offline Snapshot"
       };
     }
 
@@ -3885,6 +4041,7 @@
       state.profile.mode = "season";
       state.profile.selectedComp = "all";
       state.profile.activePointIndex = null;
+      state.profile.showAllComments = false;
 
       const t = getTeamInfo(cleanNum);
       document.getElementById("profile-nav-title").innerHTML = `
@@ -4016,6 +4173,94 @@
       renderEpaSvgChart(hist);
     }
 
+    function toggleProfileComments() {
+      state.profile.showAllComments = !state.profile.showAllComments;
+      renderTeamProfileBody();
+    }
+
+    function renderScoutingReportCardHtml(teamNum) {
+      const sc = getTeamScouting(teamNum);
+      if (!sc) return "";
+      const p = sc.pit || {};
+      const st = sc.stats || {};
+      const cmts = sc.comments || [];
+
+      const specs = [
+        { k: "Drivetrain", v: p.drivetrain },
+        { k: "Shooter", v: p.shooter },
+        { k: "Hopper", v: p.hopper },
+        { k: "Traversal", v: p.traversal },
+        { k: "Parallel Fuel", v: p.parallelFuel }
+      ].filter((x) => Boolean(x.v));
+
+      const metrics = [];
+      if (st.defAvg != null || st.defPct != null) {
+        const sub = st.defPct != null ? `${st.defPct}%` : "";
+        metrics.push({ k: "Defense", v: st.defAvg != null ? `${st.defAvg}/5` : sub, sub: st.defAvg != null ? sub : "" });
+      }
+      if (st.aggAvg != null) metrics.push({ k: "Aggression", v: `${st.aggAvg}/5`, sub: "" });
+      if (st.climbPct != null) metrics.push({ k: "End Climb", v: `${st.climbPct}%`, sub: st.autoClimbPct != null ? `Auto ${st.autoClimbPct}%` : "" });
+      if (st.brokenAutoPct != null) metrics.push({ k: "Broken Auto", v: `${st.brokenAutoPct}%`, sub: st.tippedPct ? `Tipped ${st.tippedPct}%` : "" });
+
+      const visibleComments = state.profile.showAllComments ? cmts : cmts.slice(0, 4);
+      const cardsWarning = (st.yellowCards || st.redCards)
+        ? `<div class="text-[11px] text-[#eab308]">Cards recorded: ${st.yellowCards ? `${st.yellowCards} Yellow` : ""}${st.yellowCards && st.redCards ? " · " : ""}${st.redCards ? `${st.redCards} Red` : ""}</div>`
+        : "";
+
+      return `
+        <div class="panel p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold text-[#f4f4f5]">4907 Scouters Report</h2>
+            <span class="text-[11px] text-[#71717a]">${st.obs ? `${st.obs} match obs` : "Pit scouting"}</span>
+          </div>
+
+          ${specs.length ? `
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              ${specs.map((s) => `
+                <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg px-2.5 py-2">
+                  <div class="text-[10px] uppercase tracking-wider text-[#71717a]">${escapeHtml(s.k)}</div>
+                  <div class="text-xs font-semibold text-[#f4f4f5] mt-0.5 truncate">${escapeHtml(s.v)}</div>
+                </div>`).join("")}
+            </div>` : ""}
+
+          ${p.note ? `
+            <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg px-3 py-2">
+              <div class="text-[10px] uppercase tracking-wider text-[#71717a] mb-0.5">Pit Notes</div>
+              <div class="text-xs text-[#d4d4d8] leading-relaxed">${escapeHtml(p.note)}</div>
+            </div>` : ""}
+
+          ${metrics.length ? `
+            <div class="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#1e2025] bg-[#0d0e10] border border-[#1e2025] rounded-lg overflow-hidden">
+              ${metrics.map((m) => `
+                <div class="px-2.5 py-2 text-center">
+                  <div class="text-[10px] text-[#71717a]">${escapeHtml(m.k)}</div>
+                  <div class="text-sm font-semibold text-[#f4f4f5] mt-0.5">${escapeHtml(m.v)}</div>
+                  ${m.sub ? `<div class="text-[10px] text-[#71717a]">${escapeHtml(m.sub)}</div>` : ""}
+                </div>`).join("")}
+            </div>` : ""}
+
+          ${cardsWarning}
+
+          ${cmts.length ? `
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between">
+                <div class="text-[10px] font-semibold uppercase tracking-wider text-[#71717a]">Match Comments (${cmts.length})</div>
+                ${cmts.length > 4 ? `<button onclick="toggleProfileComments()" class="text-[11px] text-[#3b82f6] font-medium hover:underline">${state.profile.showAllComments ? "Show less" : `Show all (${cmts.length})`}</button>` : ""}
+              </div>
+              <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg divide-y divide-[#1b1d22]">
+                ${visibleComments.map((c) => `
+                  <div class="px-3 py-2 space-y-0.5">
+                    <div class="flex items-center justify-between text-[10px] text-[#71717a]">
+                      <span class="font-medium text-[#a1a1aa]">${escapeHtml(c.ev)}${c.m ? ` · QM ${escapeHtml(c.m)}` : ""}</span>
+                      ${c.by ? `<span>${escapeHtml(c.by)}</span>` : ""}
+                    </div>
+                    <div class="text-xs text-[#d4d4d8] leading-snug">${escapeHtml(c.text)}</div>
+                  </div>`).join("")}
+              </div>
+            </div>` : ""}
+        </div>`;
+    }
+
     function renderTeamProfileBody() {
       const teamNum = state.profile.team;
       if (!teamNum) return;
@@ -4050,9 +4295,11 @@
           ${renderProfileChartCardHtml(hist)}
         </div>
 
+        ${renderScoutingReportCardHtml(teamNum)}
+
         <div class="panel p-4 space-y-2">
-          <label for="profile-team-note" class="block text-[10px] font-semibold uppercase tracking-wider text-[#71717a]">Pit &amp; Stand Notes (Auto-Saves)</label>
-          <textarea id="profile-team-note" rows="3" oninput="autoSaveTeamNote(${Number(t.team)})" placeholder="Drivetrain, intake speed, auto lanes, defense..."
+          <label for="profile-team-note" class="block text-[10px] font-semibold uppercase tracking-wider text-[#71717a]">Your Personal Notes (Auto-Saves)</label>
+          <textarea id="profile-team-note" rows="3" oninput="autoSaveTeamNote(${Number(t.team)})" placeholder="Add your own pit or strategy notes..."
             class="w-full field p-3 text-xs">${escapeHtml(savedNote)}</textarea>
         </div>
 
@@ -4431,7 +4678,7 @@
       });
     }
 
-    window.addEventListener("DOMContentLoaded", () => {
+    window.addEventListener("DOMContentLoaded", async () => {
       applyUrlHashConfigIfPresent();
 
       document.getElementById("cfg-team").value = String(state.config.team);
@@ -4439,6 +4686,7 @@
       document.getElementById("header-year-select").value = String(state.config.year);
       if (state.tbaKey) document.getElementById("cfg-tba-key").value = state.tbaKey;
 
+      await loadScoutingDatabase();
       discoverSeasonEvents(state.config.year, state.config.activeEventKey);
     });
   </script>
