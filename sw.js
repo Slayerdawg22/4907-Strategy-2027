@@ -1,5 +1,5 @@
-const CACHE_NAME = "strategy-4907-shell-v5";
-const FONT_CACHE_NAME = "strategy-4907-fonts-v5";
+const CACHE_NAME = "strategy-4907-shell-v6";
+const FONT_CACHE_NAME = "strategy-4907-fonts-v6";
 
 const APP_SHELL = [
   "./",
