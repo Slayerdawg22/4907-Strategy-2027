@@ -1,5 +1,5 @@
-const CACHE_NAME = "strategy-4907-shell-v1";
-const FONT_CACHE_NAME = "strategy-4907-fonts-v1";
+const CACHE_NAME = "strategy-4907-shell-v2";
+const FONT_CACHE_NAME = "strategy-4907-fonts-v2";
 
 const APP_SHELL = [
   "./",
@@ -39,7 +39,7 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
 
-  // Let live FRC data APIs go straight to network (the app manages offline JSON cache in localStorage)
+  // Bypass live FRC data APIs so app handles live fetch + localStorage offline cache directly
   if (
     url.hostname.includes("statbotics.io") ||
     url.hostname.includes("thebluealliance.com")
