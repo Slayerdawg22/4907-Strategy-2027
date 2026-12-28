@@ -5380,89 +5380,109 @@
       if (!field || !autosList || !autosList.length) {
         return `<div class="py-10 text-center text-xs text-[#71717a]">No auto paths for this filter.</div>`;
       }
-      const W = 540, H = 272;
       const L = Number(field.length || 16.541);
       const FW = Number(field.width || 8.069);
-      const margin = 0.25, pad = 4;
-      const s = Math.min((W - 2 * pad) / (L + 2 * margin), (H - 2 * pad) / (FW + 2 * margin));
-      const ox = (W - (L + 2 * margin) * s) / 2;
-      const oy = (H - (FW + 2 * margin) * s) / 2;
-      // Same own-alliance transform as frcscout.app: own wall (x = L) on LEFT, Depot at TOP (y = 0), Outpost at BOTTOM (y = FW)
-      const px = (x, y) => [ox + (L + margin - x) * s, oy + (y + margin) * s];
       const one = autosList.length === 1;
 
-      const boxRect = (x0, y0, x1, y1, fill) => {
-        const [a, b] = px(x1, y0);
-        const [d, e] = px(x0, y1);
-        return `<rect x="${a.toFixed(1)}" y="${b.toFixed(1)}" width="${Math.max(0, d - a).toFixed(1)}" height="${Math.max(0, e - b).toFixed(1)}" fill="${fill}" />`;
+      // Smart crop: focus on Own Alliance Zone + Hub/Trench + Neutral Zone (x = 5.4..L)
+      // so auto paths render ~48% larger & cleaner on a phone screen!
+      // Auto-expand leftwards into opponent side only if a shown path actually crosses < 5.8m.
+      let minPathX = L;
+      const decoded = autosList.map((a) => {
+        const pts = decodeAutoPoints(a);
+        const isV2 = Boolean(state.autoPathsDb?.v === 2 || Array.isArray(a.p));
+        const bursts = decodeAutoBursts(a, isV2);
+        pts.forEach((p) => { if (p && p[0] < minPathX) minPathX = p[0]; });
+        bursts.forEach((b) => { if (b && b[0] < minPathX) minPathX = b[0]; });
+        return { a, pts, bursts };
+      });
+
+      const viewMinX = minPathX < 5.8 ? Math.max(0, Math.floor((minPathX - 0.5) * 2) / 2) : 5.4;
+      const viewMaxX = L;
+      const spanX = Math.max(6, viewMaxX - viewMinX);
+
+      const W = 520;
+      const padX = 10, padY = 10;
+      const s = (W - 2 * padX) / spanX;
+      const H = Math.round(FW * s + 2 * padY);
+      // Own wall (x = L) on LEFT, Neutral Zone toward RIGHT, Depot at TOP (y = 0), Outpost at BOTTOM (y = FW)
+      const px = (x, y) => [padX + (viewMaxX - x) * s, padY + y * s];
+
+      const rectMeters = (x0, y0, x1, y1, fill, extra = "") => {
+        const cx0 = Math.max(viewMinX, x0);
+        const cx1 = Math.min(viewMaxX, x1);
+        if (cx1 <= cx0) return "";
+        const [a, b] = px(cx1, y0);
+        const [d, e] = px(cx0, y1);
+        return `<rect x="${a.toFixed(1)}" y="${b.toFixed(1)}" width="${Math.max(0, d - a).toFixed(1)}" height="${Math.max(0, e - b).toFixed(1)}" fill="${fill}" ${extra} />`;
       };
 
       const zb = field.zone_bounds || {};
       const ownX0 = zb.red_alliance_zone ? zb.red_alliance_zone[0] : 12.5126;
-      const oppX1 = zb.blue_alliance_zone ? zb.blue_alliance_zone[1] : 4.0284;
 
-      let fieldSvg = `<rect x="0" y="0" width="${W}" height="${H}" fill="#0c0d0f" />`;
-      fieldSvg += boxRect(0, 0, L, FW, "#1a1d24");
-      fieldSvg += boxRect(ownX0, 0, L, FW, "#252a35");
-      fieldSvg += boxRect(0, 0, oppX1, FW, "#161920");
+      let fieldSvg = `<rect x="0" y="0" width="${W}" height="${H}" fill="#0b0c0f" />`;
+      // Neutral zone surface
+      fieldSvg += rectMeters(viewMinX, 0, viewMaxX, FW, "#12141a", `rx="6"`);
+      // Own alliance zone (subtle cool slate lift)
+      fieldSvg += rectMeters(ownX0, 0, L, FW, "#181c26");
 
-      // Field border
-      const [bx0, by0] = px(L, 0);
-      const [bx1, by1] = px(0, FW);
-      fieldSvg += `<rect x="${bx0.toFixed(1)}" y="${by0.toFixed(1)}" width="${(bx1 - bx0).toFixed(1)}" height="${(by1 - by0).toFixed(1)}" fill="none" stroke="#303542" stroke-width="1.2" />`;
+      // Crisp subtle field frame
+      const [bx0, by0] = px(viewMaxX, 0);
+      const [bx1, by1] = px(viewMinX, FW);
+      fieldSvg += `<rect x="${bx0.toFixed(1)}" y="${by0.toFixed(1)}" width="${(bx1 - bx0).toFixed(1)}" height="${(by1 - by0).toFixed(1)}" rx="6" fill="none" stroke="#262b38" stroke-width="1.4" />`;
 
       // Center line
-      const [cx, cy0] = px(field.center_x || L / 2, 0);
-      const [, cy1] = px(field.center_x || L / 2, FW);
-      fieldSvg += `<line x1="${cx.toFixed(1)}" y1="${cy0.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${cy1.toFixed(1)}" stroke="#3f4554" stroke-width="1" stroke-dasharray="4 4" />`;
+      const centerX = field.center_x || L / 2;
+      if (centerX > viewMinX + 0.3) {
+        const [cx, cy0] = px(centerX, 0);
+        const [, cy1] = px(centerX, FW);
+        fieldSvg += `<line x1="${cx.toFixed(1)}" y1="${cy0.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${cy1.toFixed(1)}" stroke="#2e3445" stroke-width="1.2" stroke-dasharray="5 5" />`;
+      }
 
-      // Field elements (hub, bumps, trenches, tower, depot, outpost)
+      // Simplified, sleek field elements (own alliance side + any visible elements)
       (field.elements || []).forEach((e) => {
-        const isOpp = e.alliance === "blue";
-        const ptsAttr = (e.poly || []).map(([x, y]) => {
-          const [p1, p2] = px(x, y);
-          return `${p1.toFixed(1)},${p2.toFixed(1)}`;
-        }).join(" ");
-        if (!ptsAttr) return;
-        let fill = "#3f4654";
-        if (e.kind === "hub") fill = isOpp ? "#373c47" : "#646d7d";
-        else if (e.kind === "bump") fill = isOpp ? "#242830" : "#3a404d";
-        else if (e.kind === "trench") fill = isOpp ? "#1e2128" : "#2a2f3a";
-        else fill = isOpp ? "#282c36" : "#444c5c";
-        const stroke = e.kind === "trench" ? (isOpp ? "#323744" : "#525b6e") : (e.kind === "hub" ? "#7e8799" : "none");
-        fieldSvg += `<polygon points="${ptsAttr}" fill="${fill}" ${stroke !== "none" ? `stroke="${stroke}" stroke-width="1"` : ""} />`;
+        if (e.alliance === "blue" && viewMinX > 5.0) return;
+        const polyPts = (e.poly || []).filter(([x]) => x >= viewMinX - 0.5);
+        if (polyPts.length < 3) return;
+        const xs = polyPts.map((p) => p[0]);
+        const ys = polyPts.map((p) => p[1]);
+        const minEx = Math.max(viewMinX, Math.min(...xs));
+        const maxEx = Math.min(viewMaxX, Math.max(...xs));
+        const minEy = Math.min(...ys);
+        const maxEy = Math.max(...ys);
+        if (maxEx <= minEx) return;
+        const [rx, ry] = px(maxEx, minEy);
+        const [rx2, ry2] = px(minEx, maxEy);
+        const rw = Math.max(1, rx2 - rx);
+        const rh = Math.max(1, ry2 - ry);
+
+        if (e.kind === "hub") {
+          fieldSvg += `<rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="6" fill="#272d3b" stroke="#475166" stroke-width="1.4" />`;
+        } else if (e.kind === "bump") {
+          fieldSvg += `<rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="3" fill="#1b202b" stroke="#2c3344" stroke-width="1" />`;
+        } else if (e.kind === "trench") {
+          fieldSvg += `<rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="3" fill="#13161f" stroke="#363f54" stroke-width="1.1" stroke-dasharray="3 2.5" />`;
+        } else {
+          fieldSvg += `<rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="3" fill="#1f2431" />`;
+        }
       });
 
-      // Subtle orientation labels
-      const [lblOwnX, lblTopY] = px(L - 0.35, 0.55);
+      // Clean minimal orientation labels
+      const [lblOwnX, lblTopY] = px(L - 0.35, 0.58);
       const [, lblBotY] = px(L - 0.35, FW - 0.35);
-      const [lblMidX] = px(L / 2, 0.55);
       const [lblHubX, lblHubY] = px(11.92, FW / 2 + 0.14);
-      fieldSvg += `<text x="${lblOwnX.toFixed(1)}" y="${lblTopY.toFixed(1)}" fill="#71717a" font-size="8.5" font-weight="600" opacity="0.75">DEPOT</text>`;
-      fieldSvg += `<text x="${lblOwnX.toFixed(1)}" y="${lblBotY.toFixed(1)}" fill="#71717a" font-size="8.5" font-weight="600" opacity="0.75">OUTPOST</text>`;
-      fieldSvg += `<text x="${lblMidX.toFixed(1)}" y="${lblTopY.toFixed(1)}" text-anchor="middle" fill="#52525b" font-size="8" font-weight="600" opacity="0.8">NEUTRAL ZONE</text>`;
-      fieldSvg += `<text x="${lblHubX.toFixed(1)}" y="${lblHubY.toFixed(1)}" text-anchor="middle" fill="#e4e4e7" font-size="7.5" font-weight="700" opacity="0.85">HUB</text>`;
+      const [lblMidX] = px(Math.max(viewMinX + 1.4, centerX), 0.58);
+      fieldSvg += `<text x="${lblOwnX.toFixed(1)}" y="${lblTopY.toFixed(1)}" fill="#71717a" font-size="10.5" font-weight="600" letter-spacing="0.04em" opacity="0.85">DEPOT</text>`;
+      fieldSvg += `<text x="${lblOwnX.toFixed(1)}" y="${lblBotY.toFixed(1)}" fill="#71717a" font-size="10.5" font-weight="600" letter-spacing="0.04em" opacity="0.85">OUTPOST</text>`;
+      fieldSvg += `<text x="${lblHubX.toFixed(1)}" y="${lblHubY.toFixed(1)}" text-anchor="middle" fill="#cbd5e1" font-size="10" font-weight="700" letter-spacing="0.05em">HUB</text>`;
+      fieldSvg += `<text x="${lblMidX.toFixed(1)}" y="${lblTopY.toFixed(1)}" text-anchor="middle" fill="#52525b" font-size="9.5" font-weight="600" letter-spacing="0.05em">MIDFIELD</text>`;
 
-      // Draw auto path polylines + chevrons (single mode)
+      let glowSvg = "";
       let pathsSvg = "";
       let burstsSvg = "";
       let markersSvg = "";
 
-      const makeRayStar = (cxp, cyp, rIn, rOut, color, sw, op) => {
-        let out = "";
-        for (let k = 0; k < 8; k++) {
-          const ang = (k * Math.PI) / 4;
-          const x1 = cxp + rIn * Math.cos(ang), y1 = cyp + rIn * Math.sin(ang);
-          const x2 = cxp + rOut * Math.cos(ang), y2 = cyp + rOut * Math.sin(ang);
-          out += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" opacity="${op}" />`;
-        }
-        return out;
-      };
-
-      autosList.forEach((a) => {
-        const rawPts = decodeAutoPoints(a);
-        const isV2 = Boolean(state.autoPathsDb?.v === 2 || Array.isArray(a.p));
-        // Split into contiguous detected / estimated runs for clean, fast SVG polylines
+      decoded.forEach(({ pts, bursts }) => {
         let curRun = [];
         let curDet = null;
         const flushRun = () => {
@@ -5471,10 +5491,14 @@
               const [p1, p2] = px(x, y);
               return `${p1.toFixed(1)},${p2.toFixed(1)}`;
             }).join(" ");
-            const op = one ? (curDet ? "0.96" : "0.45") : (curDet ? "0.34" : "0.13");
-            const sw = one ? (curDet ? "2.4" : "1.5") : (curDet ? "1.6" : "1.1");
-            const dash = !curDet ? `stroke-dasharray="${one ? "3 3.5" : "2 3"}"` : "";
-            pathsSvg += `<polyline points="${coords}" fill="none" stroke="#ffffff" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" opacity="${op}" ${dash} />`;
+            if (one) {
+              if (curDet) {
+                glowSvg += `<polyline points="${coords}" fill="none" stroke="#3b82f6" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.22" />`;
+              }
+              pathsSvg += `<polyline points="${coords}" fill="none" stroke="${curDet ? "#38bdf8" : "#93c5fd"}" stroke-width="${curDet ? "3.4" : "2.1"}" stroke-linecap="round" stroke-linejoin="round" opacity="${curDet ? "1" : "0.52"}" ${!curDet ? 'stroke-dasharray="4 4.5"' : ""} />`;
+            } else {
+              pathsSvg += `<polyline points="${coords}" fill="none" stroke="#38bdf8" stroke-width="${curDet ? "2.1" : "1.4"}" stroke-linecap="round" stroke-linejoin="round" opacity="${curDet ? "0.38" : "0.14"}" ${!curDet ? 'stroke-dasharray="3 3"' : ""} />`;
+            }
           }
           curRun = [];
         };
@@ -5484,8 +5508,8 @@
         let firstPt = null;
         let lastPt = null;
 
-        for (let i = 0; i < rawPts.length; i++) {
-          const pt = rawPts[i];
+        for (let i = 0; i < pts.length; i++) {
+          const pt = pts[i];
           if (!pt) {
             flushRun();
             prevPt = null;
@@ -5502,67 +5526,80 @@
           } else if (curDet === d) {
             curRun.push([x, y]);
           } else {
-            // Keep continuity across detected <-> estimated transition
             curRun.push([x, y]);
             flushRun();
             curDet = d;
             curRun = [[x, y]];
           }
 
-          // Direction chevrons in single-auto mode
+          // Clear directional arrows along single auto path
           if (one && prevPt) {
             const dl = Math.hypot(x - prevPt[0], y - prevPt[1]);
             accDist += dl;
-            if (accDist >= 1.7 && dl >= 0.04) {
+            if (accDist >= 2.0 && dl >= 0.05) {
               accDist = 0;
               const [p1x, p1y] = px(prevPt[0], prevPt[1]);
               const [p2x, p2y] = px(x, y);
               const ang = Math.atan2(p2y - p1y, p2x - p1x);
               const mx = (p1x + p2x) / 2, my = (p1y + p2y) / 2;
-              const sz = 4.6;
+              const sz = 6.2;
               const tipX = mx + sz * Math.cos(ang), tipY = my + sz * Math.sin(ang);
               const lX = mx + sz * Math.cos(ang + 2.45), lY = my + sz * Math.sin(ang + 2.45);
               const rX = mx + sz * Math.cos(ang - 2.45), rY = my + sz * Math.sin(ang - 2.45);
-              pathsSvg += `<polyline points="${lX.toFixed(1)},${lY.toFixed(1)} ${tipX.toFixed(1)},${tipY.toFixed(1)} ${rX.toFixed(1)},${rY.toFixed(1)}" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="${d ? "0.9" : "0.45"}" />`;
+              pathsSvg += `<polyline points="${lX.toFixed(1)},${lY.toFixed(1)} ${tipX.toFixed(1)},${tipY.toFixed(1)} ${rX.toFixed(1)},${rY.toFixed(1)}" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" opacity="${d ? "0.95" : "0.5"}" />`;
             }
           }
           prevPt = pt;
         }
         flushRun();
 
-        // Bursts (scoring = yellow #facc15, passing = light slate-blue #93c5fd)
-        decodeAutoBursts(a, isV2).forEach((b) => {
+        // Crisp 4-point stars (✦) for Score (amber) and Pass (light blue) matching legend
+        const makeFourStar = (cxp, cyp, rOut, rIn) => {
+          const pts = [];
+          for (let k = 0; k < 8; k++) {
+            const ang = (k * Math.PI) / 4 - Math.PI / 2;
+            const r = k % 2 === 0 ? rOut : rIn;
+            pts.push(`${(cxp + r * Math.cos(ang)).toFixed(1)},${(cyp + r * Math.sin(ang)).toFixed(1)}`);
+          }
+          return pts.join(" ");
+        };
+
+        bursts.forEach((b) => {
           const [bxp, byp] = px(b[0], b[1]);
           const isPass = Boolean(b[2]);
-          burstsSvg += makeRayStar(
-            bxp, byp,
-            one ? 2.8 : 1.8,
-            one ? 8.0 : 5.2,
-            isPass ? "#93c5fd" : "#facc15",
-            one ? "1.8" : "1.3",
-            one ? "0.95" : "0.62"
-          );
+          if (isPass) {
+            const poly = makeFourStar(bxp, byp, one ? 8.2 : 5.4, one ? 2.6 : 1.7);
+            burstsSvg += `<polygon points="${poly}" fill="#93c5fd" stroke="#0b0c0f" stroke-width="${one ? "1.1" : "0.8"}" stroke-linejoin="round" opacity="${one ? "0.96" : "0.62"}" />`;
+          } else {
+            burstsSvg += `<circle cx="${bxp.toFixed(1)}" cy="${byp.toFixed(1)}" r="${one ? "10.5" : "7.2"}" fill="#f59e0b" opacity="${one ? "0.2" : "0.13"}" />`;
+            const poly = makeFourStar(bxp, byp, one ? 9.0 : 5.8, one ? 2.9 : 1.9);
+            burstsSvg += `<polygon points="${poly}" fill="#facc15" stroke="#0b0c0f" stroke-width="${one ? "1.1" : "0.8"}" stroke-linejoin="round" opacity="${one ? "1" : "0.72"}" />`;
+          }
         });
 
-        // Start marker (emerald green)
+        // Start marker (bold green 'S' badge in single mode, clean green dot in overlay)
         if (firstPt) {
           const [sx, sy] = px(firstPt[0], firstPt[1]);
           if (one) {
-            markersSvg += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="7.5" fill="#4ade80" opacity="0.22" />`;
+            markersSvg += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="12" fill="#22c55e" opacity="0.2" />`;
+            markersSvg += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="7.5" fill="#22c55e" stroke="#0b0c0f" stroke-width="1.6" />`;
+            markersSvg += `<text x="${sx.toFixed(1)}" y="${(sy + 3.2).toFixed(1)}" text-anchor="middle" fill="#052e16" font-size="9" font-weight="800">S</text>`;
+          } else {
+            markersSvg += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="4.2" fill="#22c55e" stroke="#0b0c0f" stroke-width="1.3" opacity="0.88" />`;
           }
-          markersSvg += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${one ? "4.6" : "3.1"}" fill="#4ade80" stroke="#0c0d0f" stroke-width="1.2" opacity="${one ? "1" : "0.85"}" />`;
         }
 
-        // End marker in single-auto mode
+        // End marker in single-auto mode (crisp white dot with sky-blue ring)
         if (one && lastPt) {
           const [ex, ey] = px(lastPt[0], lastPt[1]);
-          markersSvg += `<rect x="${(ex - 3.6).toFixed(1)}" y="${(ey - 3.6).toFixed(1)}" width="7.2" height="7.2" rx="1.5" fill="#38bdf8" stroke="#0c0d0f" stroke-width="1.2" />`;
+          markersSvg += `<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="6" fill="#ffffff" stroke="#38bdf8" stroke-width="2.4" />`;
         }
       });
 
       return `
-        <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block rounded-md overflow-hidden">
+        <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block rounded-lg overflow-hidden">
           ${fieldSvg}
+          ${glowSvg}
           ${pathsSvg}
           ${burstsSvg}
           ${markersSvg}
@@ -5586,7 +5623,6 @@
       }
       const td = db?.teams?.[String(Number(teamNum))];
       if (!td || !Array.isArray(td.autos) || td.autos.length === 0) {
-        // Non-comp global FIRST team: show compact 1-line link directly to frcscout.app
         const fallbackHtml = `
           <div class="flex items-center justify-between gap-2">
             <div class="min-w-0">
@@ -5631,74 +5667,40 @@
       events.forEach((e) => { evShortMap[e.key] = e.short; });
       const activeEvName = selComp === "all" ? "All Comps" : (evShortMap[selComp] || selComp);
 
-      // Summary stats or single match stats
-      let detailHtml = "";
+      // Clean compact 1-bar footer for either Single Match or Overlay
+      let footerHtml = "";
       if (singleAuto) {
         const bumpColor = singleAuto.a === "r" ? "#ef4444" : "#3b82f6";
         const resCls = singleAuto.w === "W" ? "text-[#4ade80]" : (singleAuto.w === "L" ? "text-[#f87171]" : "text-[#a1a1aa]");
         const scorePart = (singleAuto.os != null && singleAuto.xs != null)
-          ? `<span class="font-semibold ${resCls}">${escapeHtml(singleAuto.w || "")}</span> <span class="text-[#d4d4d8]">${singleAuto.os}–${singleAuto.xs}</span>`
+          ? ` · <span class="font-semibold ${resCls}">${escapeHtml(singleAuto.w || "")}</span> <span class="text-[#d4d4d8]">${singleAuto.os}–${singleAuto.xs}</span>`
           : "";
-        const qualFull = AUTO_QUAL_LABELS[singleAuto.q] || singleAuto.q || "good";
-        const qColor = qualFull === "good" ? "text-[#4ade80]" : (qualFull === "partial" ? "text-[#facc15]" : "text-[#f87171]");
-        const scoreBursts = (singleAuto.b || []).filter((b) => !b[2]).length;
-        const passBursts = (singleAuto.b || []).filter((b) => b[2]).length;
         const ytBtn = singleAuto.yt
-          ? `<a href="https://youtu.be/${encodeURIComponent(singleAuto.yt)}" target="_blank" rel="noopener" class="px-2.5 py-1 btn-secondary text-[11px] shrink-0">Watch Video ↗</a>`
+          ? `<a href="https://youtu.be/${encodeURIComponent(singleAuto.yt)}" target="_blank" rel="noopener" class="px-2.5 py-1.5 btn-secondary text-[11px] shrink-0">Video ↗</a>`
           : "";
-        detailHtml = `
-          <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg p-2.5 space-y-2">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5 min-w-0 text-xs">
+        footerHtml = `
+          <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 text-xs">
                 <span class="w-2 h-2 rounded-full shrink-0" style="background:${bumpColor}"></span>
                 <span class="font-semibold text-[#f4f4f5] truncate">${escapeHtml(evShortMap[singleAuto.ev] || singleAuto.ev)} · ${escapeHtml(singleAuto.l)}</span>
-                ${scorePart ? `<span class="text-[11px] shrink-0">· ${scorePart}</span>` : ""}
+                <span class="text-[11px] shrink-0">${scorePart}</span>
               </div>
-              ${ytBtn}
-            </div>
-            <div class="grid grid-cols-4 divide-x divide-[#1e2025] text-center text-[11px] pt-1 border-t border-[#1b1d22]">
-              <div>
-                <div class="text-[9.5px] text-[#71717a]">Start</div>
-                <div class="font-medium text-[#e4e4e7] truncate px-1 mt-0.5">${escapeHtml(formatAutoLane(singleAuto.sl))}</div>
-              </div>
-              <div>
-                <div class="text-[9.5px] text-[#71717a]">Est. Fuel</div>
-                <div class="font-semibold text-[#f4f4f5] mt-0.5 tabular-nums">${singleAuto.f != null ? singleAuto.f : "—"}</div>
-              </div>
-              <div>
-                <div class="text-[9.5px] text-[#71717a]">Distance</div>
-                <div class="font-medium text-[#d4d4d8] mt-0.5 tabular-nums">${fmtNum(singleAuto.dm, 1)}m</div>
-              </div>
-              <div>
-                <div class="text-[9.5px] text-[#71717a]">Track</div>
-                <div class="font-medium capitalize mt-0.5 ${qColor}">${escapeHtml(qualFull)}</div>
+              <div class="text-[11px] text-[#a1a1aa] mt-0.5 truncate tabular-nums">
+                ${escapeHtml(formatAutoLane(singleAuto.sl))} · <span class="text-[#f4f4f5] font-medium">${singleAuto.f != null ? `${singleAuto.f} fuel` : "—"}</span> · ${fmtNum(singleAuto.dm, 1)}m
               </div>
             </div>
-            ${(scoreBursts || passBursts) ? `
-              <div class="text-[10px] text-[#71717a] flex items-center gap-3 pt-0.5">
-                ${scoreBursts ? `<span><span class="text-[#facc15]">✦</span> ${scoreBursts} scoring burst${scoreBursts === 1 ? "" : "s"}</span>` : ""}
-                ${passBursts ? `<span><span class="text-[#93c5fd]">✦</span> ${passBursts} passing burst${passBursts === 1 ? "" : "s"}</span>` : ""}
-              </div>` : ""}
+            ${ytBtn}
           </div>`;
       } else {
         const fuelVals = shownAutos.map((a) => a.f).filter((v) => v != null && Number.isFinite(Number(v)));
         const avgFuel = fuelVals.length ? (fuelVals.reduce((s, v) => s + Number(v), 0) / fuelVals.length) : null;
         const avgDist = shownAutos.length ? (shownAutos.reduce((s, a) => s + Number(a.dm || 0), 0) / shownAutos.length) : 0;
         const topLane = laneEntries[0] ? `${formatAutoLane(laneEntries[0][0])} (${laneEntries[0][1]}/${compAutos.length})` : "—";
-        detailHtml = `
-          <div class="grid grid-cols-3 divide-x divide-[#1e2025] bg-[#0d0e10] border border-[#1e2025] rounded-lg py-2 text-center text-xs">
-            <div>
-              <div class="text-[9.5px] text-[#71717a]">Avg Est. Fuel</div>
-              <div class="font-semibold text-[#f4f4f5] mt-0.5 tabular-nums">${avgFuel != null ? fmtNum(avgFuel, 1) : "—"}</div>
-            </div>
-            <div>
-              <div class="text-[9.5px] text-[#71717a]">Avg Distance</div>
-              <div class="font-semibold text-[#f4f4f5] mt-0.5 tabular-nums">${fmtNum(avgDist, 1)}m</div>
-            </div>
-            <div class="px-1">
-              <div class="text-[9.5px] text-[#71717a]">Top Start</div>
-              <div class="font-medium text-[#d4d4d8] mt-0.5 truncate text-[11px]">${escapeHtml(topLane)}</div>
-            </div>
+        footerHtml = `
+          <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-[11px] tabular-nums">
+            <span class="text-[#a1a1aa]">Avg <strong class="text-[#f4f4f5]">${avgFuel != null ? `${fmtNum(avgFuel, 1)} fuel` : "—"}</strong> · ${fmtNum(avgDist, 1)}m</span>
+            <span class="text-[#71717a] truncate">Top: <span class="text-[#d4d4d8] font-medium">${escapeHtml(topLane)}</span></span>
           </div>`;
       }
 
@@ -5706,72 +5708,63 @@
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
             <h2 class="text-sm font-semibold text-[#f4f4f5]">Auto Paths</h2>
-            <p class="text-[11px] text-[#71717a] truncate">${escapeHtml(activeEvName)} · ${shownAutos.length} tracked auto${shownAutos.length === 1 ? "" : "s"} (frcscout.app)</p>
+            <p class="text-[11px] text-[#71717a] truncate">${escapeHtml(activeEvName)} · ${singleAuto ? escapeHtml(singleAuto.l) : `${shownAutos.length} auto${shownAutos.length === 1 ? "" : "s"}`}</p>
           </div>
           <a href="https://frcscout.app/team/${encodeURIComponent(teamNum)}/auto${selComp !== "all" ? `?event=${encodeURIComponent(selComp)}` : ""}" target="_blank" rel="noopener"
             class="text-[11px] text-[#3b82f6] font-medium hover:underline shrink-0">frcscout ↗</a>
         </div>
 
-        <!-- Selector 1: Competition -->
-        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          <button type="button" onclick="setProfileAutoComp('all')" class="h-7 px-2.5 text-[11px] whitespace-nowrap ${selComp === "all" ? "btn-secondary-active" : "btn-secondary"}">All (${allAutos.length})</button>
-          ${events.map((ev) => `
-            <button type="button" onclick="setProfileAutoComp('${escapeHtml(ev.key)}')" class="h-7 px-2.5 text-[11px] whitespace-nowrap ${selComp === ev.key ? "btn-secondary-active" : "btn-secondary"}">${escapeHtml(ev.short)} (${ev.count})</button>
-          `).join("")}
+        <!-- Comp Selector -->
+        ${events.length > 1 ? `
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <button type="button" onclick="setProfileAutoComp('all')" class="h-7 px-2.5 text-[11px] whitespace-nowrap ${selComp === "all" ? "btn-secondary-active" : "btn-secondary"}">All (${allAutos.length})</button>
+            ${events.map((ev) => `
+              <button type="button" onclick="setProfileAutoComp('${escapeHtml(ev.key)}')" class="h-7 px-2.5 text-[11px] whitespace-nowrap ${selComp === ev.key ? "btn-secondary-active" : "btn-secondary"}">${escapeHtml(ev.short)} (${ev.count})</button>
+            `).join("")}
+          </div>` : ""}
+
+        <!-- High-Contrast Zoomed Field Map -->
+        <div class="w-full bg-[#0b0c0f] border border-[#1e2025] rounded-lg p-1">
+          ${buildAutoFieldSvg(db.field, shownAutos)}
         </div>
 
-        <!-- Selector 2: Start Position Groups -->
+        <!-- Minimal 1-Line Key -->
+        <div class="flex items-center justify-between gap-2 text-[10px] text-[#71717a] px-0.5">
+          <div class="flex items-center gap-3">
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#22c55e] inline-block"></span>Start</span>
+            <span class="flex items-center gap-1"><span class="text-[#facc15] text-[11px] leading-none">✦</span>Score</span>
+            <span class="flex items-center gap-1"><span class="text-[#93c5fd] text-[11px] leading-none">✦</span>Pass</span>
+            ${singleAuto ? `<span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-white border border-[#38bdf8] inline-block"></span>End</span>` : ""}
+          </div>
+          <span class="text-[9.5px] text-[#52525b]">Own half · Zoomed</span>
+        </div>
+
+        <!-- Start Position Filter (compact) -->
         ${laneEntries.length > 1 ? `
           <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            <button type="button" onclick="setProfileAutoLane('all')" class="h-6 px-2 rounded-md text-[10.5px] whitespace-nowrap border transition ${selLane === "all" ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#0d0e10] border-[#1e2025] text-[#a1a1aa]"}">All Starts (${compAutos.length})</button>
+            <button type="button" onclick="setProfileAutoLane('all')" class="h-6 px-2 rounded-md text-[10.5px] whitespace-nowrap border transition ${selLane === "all" ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#0d0e10] border-[#1e2025] text-[#a1a1aa]"}">All Starts</button>
             ${laneEntries.map(([lk, cnt]) => `
               <button type="button" onclick="setProfileAutoLane('${escapeHtml(lk)}')" class="h-6 px-2 rounded-md text-[10.5px] whitespace-nowrap border transition ${selLane === lk ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#0d0e10] border-[#1e2025] text-[#a1a1aa]"}">${escapeHtml(formatAutoLane(lk))} (${cnt})</button>
             `).join("")}
           </div>` : ""}
 
-        <!-- Bird's-Eye Field Canvas -->
-        <div class="w-full bg-[#0c0d0f] border border-[#1e2025] rounded-lg p-1.5">
-          ${buildAutoFieldSvg(db.field, shownAutos)}
-        </div>
-
-        <!-- Compact Legend -->
-        <div class="flex items-center justify-between gap-2 flex-wrap text-[10px] text-[#71717a] px-0.5">
-          <div class="flex items-center gap-2.5 flex-wrap">
-            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#4ade80] inline-block"></span>Start</span>
-            <span class="flex items-center gap-1"><span class="text-[#facc15] font-bold">✦</span>Score</span>
-            <span class="flex items-center gap-1"><span class="text-[#93c5fd] font-bold">✦</span>Pass</span>
-            ${singleAuto ? `<span class="flex items-center gap-1"><span class="w-2 h-2 rounded-[2px] bg-[#38bdf8] inline-block"></span>End</span>` : ""}
-          </div>
-          <span class="text-[9.5px] text-[#52525b]">Own wall left · Outpost bottom</span>
-        </div>
-
-        <!-- Selector 3: Individual Match Path Picker + Prev/Next -->
+        <!-- Unified Match Path Selector -->
         <div class="flex items-center gap-1.5">
           <button type="button" onclick="stepProfileAutoMatch(-1)" aria-label="Previous Auto Path" class="w-8 h-8 btn-secondary text-xs flex items-center justify-center shrink-0">◀</button>
           <select onchange="setProfileAutoMatch(this.value)" aria-label="Select Auto Path" class="flex-1 min-w-0 h-8 field px-2.5 text-xs font-medium">
-            <option value="all" ${selMatchId === "all" ? "selected" : ""}>All Paths Overlay (${laneAutos.length} matches)</option>
+            <option value="all" ${selMatchId === "all" ? "selected" : ""}>All Paths Overlay (${laneAutos.length})</option>
             ${laneAutos.map((a) => {
               const evTag = selComp === "all" ? `${evShortMap[a.ev] || a.ev} · ` : "";
               const fTag = a.f != null ? ` · ${a.f} fuel` : "";
-              return `<option value="${escapeHtml(a.id)}" ${selMatchId === a.id ? "selected" : ""}>${escapeHtml(evTag)}${escapeHtml(a.l)} · ${escapeHtml(formatAutoLane(a.sl))}${escapeHtml(fTag)}</option>`;
+              return `<option value="${escapeHtml(a.id)}" ${selMatchId === a.id ? "selected" : ""}>${escapeHtml(evTag)}${escapeHtml(a.l)}${escapeHtml(fTag)} · ${escapeHtml(formatAutoLane(a.sl))}</option>`;
             }).join("")}
           </select>
           <button type="button" onclick="stepProfileAutoMatch(1)" aria-label="Next Auto Path" class="w-8 h-8 btn-secondary text-xs flex items-center justify-center shrink-0">▶</button>
         </div>
 
-        <!-- Quick Match Path Chips -->
-        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          <button type="button" onclick="setProfileAutoMatch('all')" class="h-6 px-2 rounded-md text-[10.5px] whitespace-nowrap border transition ${selMatchId === "all" ? "bg-[#272930] border-[#3f4350] text-[#f4f4f5] font-semibold" : "bg-[#0d0e10] border-[#1e2025] text-[#a1a1aa]"}">Overlay</button>
-          ${laneAutos.map((a) => {
-            const isSel = selMatchId === a.id;
-            const prefix = selComp === "all" ? `${(evShortMap[a.ev] || a.ev).slice(0, 3)} ` : "";
-            return `<button type="button" onclick="setProfileAutoMatch('${escapeHtml(a.id)}')" class="h-6 px-2 rounded-md text-[10.5px] whitespace-nowrap border transition ${isSel ? "bg-[#272930] border-[#3f4350] text-[#f4f4f5] font-semibold" : "bg-[#0d0e10] border-[#1e2025] text-[#a1a1aa]"}">${escapeHtml(prefix)}${escapeHtml(a.l)}${a.f != null && a.f > 0 ? ` <span class="text-[#71717a]">· ${a.f}</span>` : ""}</button>`;
-          }).join("")}
-        </div>
+        ${footerHtml}`;
 
-        ${detailHtml}`;
-
-      return innerOnly ? innerHtml : `<div id="profile-autopaths-card" class="panel p-4 space-y-3">${innerHtml}</div>`;
+      return innerOnly ? innerHtml : `<div id="profile-autopaths-card" class="panel p-4 space-y-2.5">${innerHtml}</div>`;
     }
 
     function renderTeamProfileBody() {
