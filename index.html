@@ -221,46 +221,53 @@
 
     /* ==================== DESKTOP MODE WIDE LAYOUT ==================== */
     .desktop-only-nav { display: none; }
+    .desktop-only-btn { display: none; }
     body.desktop-mode .app-container {
-      max-width: 1320px !important;
-      padding-left: 1.5rem;
-      padding-right: 1.5rem;
+      max-width: none !important;
+      width: 100%;
+      padding-left: 1.75rem;
+      padding-right: 1.75rem;
     }
     body.desktop-mode main.app-container {
       padding-bottom: 2.5rem;
     }
-    body.desktop-mode #match-modal-dialog {
-      max-width: 1180px !important;
-      width: 95vw;
-    }
     body.desktop-mode #comp-switcher-dialog {
-      max-width: 680px !important;
+      max-width: 720px !important;
     }
     @media (min-width: 820px) {
       body.desktop-mode .desktop-only-nav { display: flex; }
+      body.desktop-mode .desktop-only-btn { display: inline-flex; }
       body.desktop-mode #mobile-bottom-nav { display: none; }
       body.desktop-mode .header-row2-bar {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 0.75rem;
+        gap: 1rem;
       }
       body.desktop-mode .header-comp-btn {
-        max-width: 460px;
+        max-width: 560px;
       }
-      body.desktop-mode #matches-list {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0.75rem;
+      /* Keep Quals, Playoffs, and Roster as roomy single-column views (never cramped side-by-side) */
+      body.desktop-mode #tab-matches,
+      body.desktop-mode #tab-playoffs,
+      body.desktop-mode #teams-roster-view {
+        max-width: 980px;
+        margin-left: auto;
+        margin-right: auto;
       }
-      body.desktop-mode #matches-list > * {
-        margin-top: 0 !important;
+      body.desktop-mode #tab-teams > .seg-track {
+        max-width: 980px;
+        margin-left: auto;
+        margin-right: auto;
       }
       body.desktop-mode #teams-h2h-view:not(.hidden) {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-        gap: 1rem;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+        gap: 1.25rem;
         align-items: start;
+        max-width: 1360px;
+        margin-left: auto;
+        margin-right: auto;
       }
       body.desktop-mode #teams-h2h-view > * {
         margin-top: 0 !important;
@@ -268,30 +275,92 @@
       body.desktop-mode #tab-setup:not(.hidden) {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 1rem;
+        gap: 1.25rem;
         align-items: start;
+        max-width: 1200px;
+        margin-left: auto;
+        margin-right: auto;
       }
       body.desktop-mode #tab-setup > * {
         margin-top: 0 !important;
       }
+      /* Full-Window Match Modal & Tactical Whiteboard on Desktop */
+      body.desktop-mode #match-modal {
+        padding: 0 !important;
+        align-items: stretch;
+      }
+      body.desktop-mode #match-modal-dialog {
+        max-width: none !important;
+        width: 100vw !important;
+        height: 100vh !important;
+        max-height: 100vh !important;
+        border-radius: 0 !important;
+        border: 0 !important;
+      }
+      body.desktop-mode #match-modal-tabbar-inner {
+        max-width: 440px;
+        margin-left: auto;
+        margin-right: auto;
+      }
+      body.desktop-mode #modal-match-body {
+        padding: 1rem 1.75rem 1.5rem 1.75rem;
+      }
       body.desktop-mode .desktop-brief-grid {
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        gap: 1rem;
+        gap: 1.5rem;
         align-items: start;
+        max-width: 1240px;
+        margin-left: auto;
+        margin-right: auto;
       }
       body.desktop-mode .desktop-brief-grid > * { margin-top: 0 !important; }
       body.desktop-mode .desktop-board-grid {
         display: grid;
-        grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
-        gap: 1rem;
+        grid-template-columns: minmax(0, 1fr) 330px;
+        gap: 1.25rem;
         align-items: start;
+        width: 100%;
+      }
+      body.desktop-mode .desktop-board-grid.board-sidebar-collapsed {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      body.desktop-mode .desktop-board-grid.board-sidebar-collapsed .board-sidebar-col {
+        display: none;
       }
       body.desktop-mode .desktop-board-grid > * { margin-top: 0 !important; }
+      body.desktop-mode .board-sidebar-col {
+        max-height: calc(100vh - 138px);
+        overflow-y: auto;
+        padding-right: 2px;
+      }
+      body.desktop-mode .board-stage {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0.5rem;
+      }
+      body.desktop-mode #match-board-svg {
+        max-height: calc(100vh - 352px);
+        width: auto;
+        max-width: 100%;
+        height: auto;
+      }
+      body.desktop-mode .board-toolbar-inner {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.5rem 0.75rem;
+      }
+      body.desktop-mode .board-toolbar-inner > * {
+        margin-top: 0 !important;
+      }
       body.desktop-mode .desktop-profile-grid {
         display: grid;
         grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-        gap: 1rem;
+        gap: 1.25rem;
         align-items: start;
       }
       body.desktop-mode .desktop-profile-grid > * { margin-top: 0 !important; }
@@ -703,7 +772,7 @@
         </button>
       </div>
       <div class="px-4 py-2 border-b border-[#1e2025] bg-[#0c0d10]">
-        <div class="seg-track grid grid-cols-2">
+        <div id="match-modal-tabbar-inner" class="seg-track grid grid-cols-2">
           <button id="btn-match-tab-brief" type="button" onclick="setMatchModalTab('brief')" class="h-8 text-xs seg-active">Match Brief</button>
           <button id="btn-match-tab-board" type="button" onclick="setMatchModalTab('board')" class="h-8 text-xs seg-idle flex items-center justify-center gap-1.5">
             <span>Auto &amp; Board</span>
@@ -1293,6 +1362,7 @@
         arrowMode: true,
         showAutos: true,
         showOppAutos: true,
+        sidebarCollapsed: false,
         metrics: null
       },
       diagnostics: {
@@ -4672,7 +4742,7 @@
       }
 
       return `
-        <svg id="match-board-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" class="w-full h-auto block rounded-lg overflow-hidden">
+        <svg id="match-board-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" style="aspect-ratio:${W}/${H}" class="w-full h-auto block rounded-lg overflow-hidden">
           ${fieldSvg}
           ${glowSvg}
           ${pathsSvg}
@@ -4735,6 +4805,11 @@
 
     function toggleMatchBoardOppAutos() {
       state.matchModal.showOppAutos = !state.matchModal.showOppAutos;
+      renderMatchBoardBody();
+    }
+
+    function toggleMatchBoardSidebar() {
+      state.matchModal.sidebarCollapsed = !state.matchModal.sidebarCollapsed;
       renderMatchBoardBody();
     }
 
@@ -4902,6 +4977,17 @@
       const liveLayer = document.getElementById("match-board-live-stroke");
 
       const getEventMeters = (e) => {
+        // Use exact SVG CTM transform so pointer coordinates remain sub-pixel accurate at any aspect-ratio / full-window scale
+        try {
+          const ctm = svg.getScreenCTM();
+          if (ctm) {
+            const pt = svg.createSVGPoint();
+            pt.x = e.clientX;
+            pt.y = e.clientY;
+            const svgPt = pt.matrixTransform(ctm.inverse());
+            return metrics.px2m(svgPt.x, svgPt.y);
+          }
+        } catch (err) {}
         const rect = svg.getBoundingClientRect();
         if (!rect.width || !rect.height) return null;
         const sx = ((e.clientX - rect.left) / rect.width) * metrics.W;
@@ -5212,11 +5298,11 @@
             : (board.view === "half" ? "Own half · Zoomed" : "Full field · Both alliances");
 
       body.innerHTML = `
-        <div class="desktop-board-grid space-y-3">
-          <!-- LEFT COLUMN (Field, Status, Toolbar) -->
-          <div class="space-y-3 min-w-0">
-            <!-- Row 1: Alliance Side + Field Zoom -->
-            <div class="flex items-center justify-between gap-2">
+        <div class="desktop-board-grid ${state.matchModal.sidebarCollapsed ? "board-sidebar-collapsed" : ""} space-y-3">
+          <!-- LEFT COLUMN (Spacious Full-Window Field Canvas, Status, Toolbar) -->
+          <div class="space-y-2.5 min-w-0">
+            <!-- Row 1: Alliance Side + Field Zoom + Desktop Full-Canvas Toggle -->
+            <div class="flex items-center justify-between gap-2 flex-wrap">
               <div class="seg-track flex items-center shrink-0">
                 <button type="button" onclick="setMatchBoardSide('ours')" class="h-7 px-2.5 text-[11px] flex items-center gap-1.5 ${board.side === "ours" ? "seg-active" : "seg-idle"}">
                   <span class="w-1.5 h-1.5 rounded-full ${ourDot}"></span>
@@ -5228,9 +5314,15 @@
                 </button>
               </div>
 
-              <div class="seg-track flex items-center shrink-0">
-                <button type="button" onclick="setMatchBoardView('full')" class="h-7 px-2 text-[11px] ${board.view === "full" ? "seg-active" : "seg-idle"}">Full Field</button>
-                <button type="button" onclick="setMatchBoardView('half')" class="h-7 px-2 text-[11px] ${board.view === "half" ? "seg-active" : "seg-idle"}">Own Half</button>
+              <div class="flex items-center gap-2 shrink-0">
+                <div class="seg-track flex items-center shrink-0">
+                  <button type="button" onclick="setMatchBoardView('full')" class="h-7 px-2 text-[11px] ${board.view === "full" ? "seg-active" : "seg-idle"}">Full Field</button>
+                  <button type="button" onclick="setMatchBoardView('half')" class="h-7 px-2 text-[11px] ${board.view === "half" ? "seg-active" : "seg-idle"}">Own Half</button>
+                </div>
+                <button type="button" onclick="toggleMatchBoardSidebar()" title="${state.matchModal.sidebarCollapsed ? "Show auto path pickers panel" : "Expand canvas to full window width"}"
+                  class="desktop-only-btn h-7 px-2.5 text-[11px] items-center gap-1 ${state.matchModal.sidebarCollapsed ? "btn-secondary-active text-[#93c5fd]" : "btn-secondary"}">
+                  <span>${state.matchModal.sidebarCollapsed ? "⇤ Show Pickers" : "Expand Canvas ⇥"}</span>
+                </button>
               </div>
             </div>
 
@@ -5252,27 +5344,27 @@
               </div>
             </div>
 
-            <!-- Row 4: Whiteboard Toolbar -->
-            <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg p-2 space-y-2">
-              <div class="flex items-center justify-between gap-1">
+            <!-- Row 4: Whiteboard Toolbar (Compact 2-row on Phone, Airy 1-row on Desktop) -->
+            <div class="board-toolbar-inner bg-[#0d0e10] border border-[#1e2025] rounded-lg p-2 space-y-2">
+              <div class="flex items-center justify-between gap-1.5">
                 <div class="seg-track flex items-center min-w-0">
-                  <button type="button" onclick="setMatchBoardTool('view')" class="h-7 px-1.5 text-[10.5px] ${tool === "view" ? "seg-active" : "seg-idle"}">View</button>
-                  <button type="button" onclick="setMatchBoardTool('draw')" class="h-7 px-1.5 text-[10.5px] ${tool === "draw" ? "seg-active" : "seg-idle"}">Draw</button>
-                  <button type="button" onclick="setMatchBoardTool('tokens')" class="h-7 px-1.5 text-[10.5px] ${tool === "tokens" ? "seg-active" : "seg-idle"}">Robots</button>
-                  <button type="button" onclick="setMatchBoardTool('erase')" class="h-7 px-1.5 text-[10.5px] ${tool === "erase" ? "seg-active" : "seg-idle"}">Erase</button>
+                  <button type="button" onclick="setMatchBoardTool('view')" class="h-7 px-1.5 sm:px-2.5 text-[10.5px] sm:text-xs ${tool === "view" ? "seg-active" : "seg-idle"}">View</button>
+                  <button type="button" onclick="setMatchBoardTool('draw')" class="h-7 px-1.5 sm:px-2.5 text-[10.5px] sm:text-xs ${tool === "draw" ? "seg-active" : "seg-idle"}">Draw</button>
+                  <button type="button" onclick="setMatchBoardTool('tokens')" class="h-7 px-1.5 sm:px-2.5 text-[10.5px] sm:text-xs ${tool === "tokens" ? "seg-active" : "seg-idle"}">Robots</button>
+                  <button type="button" onclick="setMatchBoardTool('erase')" class="h-7 px-1.5 sm:px-2.5 text-[10.5px] sm:text-xs ${tool === "erase" ? "seg-active" : "seg-idle"}">Erase</button>
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
                   <button type="button" onclick="undoMatchBoardStroke()" ${strokeCount === 0 ? "disabled" : ""} title="Undo last stroke"
-                    class="h-7 px-1.5 btn-secondary text-[10.5px] ${strokeCount === 0 ? "opacity-40 cursor-not-allowed" : ""}">Undo</button>
+                    class="h-7 px-1.5 sm:px-2.5 btn-secondary text-[10.5px] sm:text-xs ${strokeCount === 0 ? "opacity-40 cursor-not-allowed" : ""}">Undo</button>
                   <button type="button" onclick="clearMatchBoardDrawings()" title="Clear drawings & reset robots"
-                    class="h-7 px-1.5 btn-secondary text-[10.5px]">Clear</button>
+                    class="h-7 px-1.5 sm:px-2.5 btn-secondary text-[10.5px] sm:text-xs">Clear</button>
                   <button type="button" onclick="exportMatchBoardPng()" title="Save or share PNG snapshot"
-                    class="h-7 px-1.5 btn-secondary text-[10.5px] text-[#93c5fd]">PNG</button>
+                    class="h-7 px-1.5 sm:px-2.5 btn-secondary text-[10.5px] sm:text-xs text-[#93c5fd]">PNG</button>
                 </div>
               </div>
 
               <!-- Compact Draw / Layer Controls -->
-              <div class="flex items-center justify-between gap-1.5 pt-0.5">
+              <div class="flex items-center justify-between gap-2 pt-0.5">
                 <div class="flex items-center gap-1.5 shrink-0">
                   ${BOARD_PEN_SWATCHES.map((sw) => {
                     const active = state.matchModal.color === sw.hex;
@@ -5282,18 +5374,18 @@
                   }).join("")}
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
-                  <button type="button" onclick="toggleMatchBoardArrow()" class="h-6 px-1.5 rounded-md text-[10px] border transition ${state.matchModal.arrowMode ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Arrow →</button>
-                  <button type="button" onclick="toggleMatchBoardAutos()" class="h-6 px-1.5 rounded-md text-[10px] border transition ${state.matchModal.showAutos ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Autos</button>
-                  ${board.view === "full" ? `<button type="button" onclick="toggleMatchBoardOppAutos()" class="h-6 px-1.5 rounded-md text-[10px] border transition ${state.matchModal.showOppAutos ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Opp</button>` : ""}
-                  <button type="button" onclick="toggleMatchBoardTokensVis()" class="h-6 px-1.5 rounded-md text-[10px] border transition ${board.showTokens ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Bumpers</button>
+                  <button type="button" onclick="toggleMatchBoardArrow()" class="h-6 sm:h-7 px-1.5 sm:px-2 rounded-md text-[10px] sm:text-[11px] border transition ${state.matchModal.arrowMode ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Arrow →</button>
+                  <button type="button" onclick="toggleMatchBoardAutos()" class="h-6 sm:h-7 px-1.5 sm:px-2 rounded-md text-[10px] sm:text-[11px] border transition ${state.matchModal.showAutos ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Autos</button>
+                  ${board.view === "full" ? `<button type="button" onclick="toggleMatchBoardOppAutos()" class="h-6 sm:h-7 px-1.5 sm:px-2 rounded-md text-[10px] sm:text-[11px] border transition ${state.matchModal.showOppAutos ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Opp</button>` : ""}
+                  <button type="button" onclick="toggleMatchBoardTokensVis()" class="h-6 sm:h-7 px-1.5 sm:px-2 rounded-md text-[10px] sm:text-[11px] border transition ${board.showTokens ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Bumpers</button>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- RIGHT COLUMN (All 6 Robot Auto Pickers on Desktop, stacked below on Phone) -->
+          <!-- RIGHT COLUMN (Scrollable Auto Pickers Sidebar on Desktop, collapsible for full-screen drawing) -->
           ${db ? `
-            <div class="space-y-3 min-w-0">
+            <div class="board-sidebar-col space-y-3 min-w-0">
               <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg overflow-hidden">
                 <div class="px-3 py-1.5 border-b border-[#1b1d22] flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[#a1a1aa]">
                   <span>${escapeHtml(activeAllianceHeader)} · Left (${totalCombinedFuel} fuel)</span>
