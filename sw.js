@@ -1,5 +1,5 @@
-const CACHE_NAME = "strategy-4907-shell-v11";
-const FONT_CACHE_NAME = "strategy-4907-fonts-v11";
+const CACHE_NAME = "strategy-4907-shell-v12";
+const FONT_CACHE_NAME = "strategy-4907-fonts-v12";
 
 const APP_SHELL = [
   "./",
@@ -73,13 +73,37 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Same-origin app shell: Stale-While-Revalidate for instant launch on weak arena cellular
+  // Same-origin app shell:
+  // - HTML navigation uses Network-First with fast 2.5s timeout fallback to cache (fresh updates online, instant offline fallback)
+  // - Static data/vendor/icons use Stale-While-Revalidate for instant arena launch
   if (url.origin === self.location.origin) {
+    const isHtmlDoc = request.mode === "navigate" || url.pathname.endsWith("/") || url.pathname.endsWith("/index.html");
+    if (isHtmlDoc) {
+      event.respondWith(
+        caches.open(CACHE_NAME).then(async (cache) => {
+          const cached = (await cache.match(request)) || (await cache.match("./index.html"));
+          const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+          const timer = controller ? setTimeout(() => controller.abort(), 2500) : null;
+          try {
+            const res = await fetch(request, controller ? { signal: controller.signal } : undefined);
+            if (timer) clearTimeout(timer);
+            if (res && res.ok && !res.redirected) {
+              cache.put("./index.html", res.clone());
+              cache.put(request, res.clone());
+              return res;
+            }
+          } catch (e) {
+            if (timer) clearTimeout(timer);
+          }
+          return cached || fetch(request);
+        })
+      );
+      return;
+    }
+
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
-        const cached =
-          (await cache.match(request)) ||
-          (request.mode === "navigate" ? await cache.match("./index.html") : null);
+        const cached = await cache.match(request);
 
         const networkFetch = fetch(request)
           .then((response) => {

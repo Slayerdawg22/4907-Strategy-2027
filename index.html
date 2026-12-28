@@ -198,6 +198,26 @@
     .animate-spin-fast {
       animation: spinFast 0.7s linear infinite;
     }
+    @keyframes collisionPulse {
+      0%, 100% { opacity: 0.72; }
+      50% { opacity: 0.24; }
+    }
+    .collision-pulse {
+      animation: collisionPulse 1.6s ease-in-out infinite;
+    }
+    .board-stage {
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .board-stage-interactive {
+      touch-action: none;
+      border-color: rgba(56, 189, 248, 0.55) !important;
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.2);
+    }
+    .board-cursor-draw { cursor: crosshair; }
+    .board-cursor-tokens { cursor: grab; }
+    .board-cursor-erase { cursor: pointer; }
   </style>
 </head>
 <body class="bg-[#09090b] text-[#f4f4f5] min-h-screen flex flex-col tabular selection:bg-[#2563eb]/35 selection:text-white">
@@ -588,7 +608,16 @@
           </svg>
         </button>
       </div>
-      <div id="modal-match-body" class="p-4 overflow-y-auto space-y-4 safe-bottom"></div>
+      <div class="px-4 py-2 border-b border-[#1e2025] bg-[#0c0d10]">
+        <div class="seg-track grid grid-cols-2">
+          <button id="btn-match-tab-brief" type="button" onclick="setMatchModalTab('brief')" class="h-8 text-xs seg-active">Match Brief</button>
+          <button id="btn-match-tab-board" type="button" onclick="setMatchModalTab('board')" class="h-8 text-xs seg-idle flex items-center justify-center gap-1.5">
+            <span>Auto &amp; Board</span>
+            <span id="match-board-tab-dot" class="hidden w-1.5 h-1.5 rounded-full bg-[#38bdf8]"></span>
+          </button>
+        </div>
+      </div>
+      <div id="modal-match-body" class="p-4 overflow-y-auto space-y-3.5 safe-bottom"></div>
     </div>
   </div>
 
@@ -1058,6 +1087,7 @@
       tbaKey: "scout4907_tba_key_v4",
       matchNotes: "scout4907_match_notes_v4",
       matchTags: "scout4907_match_tags_v4",
+      matchBoards: "scout4907_match_boards_v1",
       teamNotes: "scout4907_team_notes_v4",
       eventCachePrefix: "scout4907_evcache_v6_",
       liveHistoryPrefix: "scout4907_livehist_v1_"
@@ -1153,7 +1183,21 @@
       autoRefreshTimer: null,
       matchNotes: safeLoadJSON(STORAGE_KEYS.matchNotes, {}),
       matchTags: safeLoadJSON(STORAGE_KEYS.matchTags, {}),
+      matchBoards: safeLoadJSON(STORAGE_KEYS.matchBoards, {}),
       teamNotes: safeLoadJSON(STORAGE_KEYS.teamNotes, {}),
+      matchModal: {
+        match: null,
+        safeKey: null,
+        analysis: null,
+        involvesUs: false,
+        leftIsRed: true,
+        tab: "brief",
+        tool: "view",
+        color: "#38bdf8",
+        arrowMode: true,
+        showAutos: true,
+        metrics: null
+      },
       diagnostics: {
         source: "Snapshot",
         statboticsOk: false,
@@ -1208,6 +1252,9 @@
                   if (hasActive) state.profile.autoComp = activeEvKey;
                 }
                 refreshProfileAutoPathsOnly();
+              }
+              if (state.matchModal.safeKey && !document.getElementById("match-modal")?.classList.contains("hidden")) {
+                renderMatchModalContent();
               }
               return data;
             }
@@ -2653,6 +2700,7 @@
       const oppHeader = opts.oppTitle || (a.isRed ? "Blue · Opp" : "Red · Opp");
       const clickHandler = opts.onClick || `openMatchBrief('${safeMatchKey}')`;
       const hasNote = Boolean(state.matchNotes[safeMatchKey] || state.matchTags[safeMatchKey]?.length);
+      const hasBoard = Boolean(state.matchBoards[safeMatchKey]?.strokes?.length);
 
       const bumperTag = a.isRed
         ? `<span class="text-[10px] font-semibold uppercase tracking-wider text-[#f87171] shrink-0">Red</span>`
@@ -2680,6 +2728,7 @@
               <span class="w-1.5 h-1.5 rounded-full shrink-0 ${ourDotCls}"></span>
               ${bumperTag}
               ${hasNote ? '<span class="w-1.5 h-1.5 rounded-full bg-[#e4e4e7] shrink-0" title="Saved note"></span>' : ""}
+              ${hasBoard ? '<span class="w-1.5 h-1.5 rounded-full bg-[#38bdf8] shrink-0" title="Saved whiteboard sketch"></span>' : ""}
             </div>
             <div class="shrink-0">${rightStatus}</div>
           </div>
@@ -3335,7 +3384,7 @@
       openMatchBriefObj(m);
     }
 
-    function openMatchBriefObj(m) {
+    function openMatchBriefObj(m, opts = {}) {
       const myTeam = state.config.team;
       const safeKey = sanitizeKey(m.key);
       const involvesUs = (m.red || []).includes(myTeam) || (m.blue || []).includes(myTeam);
@@ -3355,10 +3404,89 @@
         };
       })();
 
+      const isSameMatch = state.matchModal.safeKey === safeKey && !document.getElementById("match-modal")?.classList.contains("hidden");
+      const leftIsRed = involvesUs ? a.isRed : true;
+      state.matchModal.match = m;
+      state.matchModal.safeKey = safeKey;
+      state.matchModal.analysis = a;
+      state.matchModal.involvesUs = involvesUs;
+      state.matchModal.leftIsRed = leftIsRed;
+      if (opts.tab) {
+        state.matchModal.tab = opts.tab;
+      } else if (!isSameMatch) {
+        state.matchModal.tab = "brief";
+        state.matchModal.tool = "view";
+      }
+
       const title = m._customTitle || (m.comp_level === "qm" ? `QM ${m.match_number}` : formatPlayoffMatchTitle(m));
+      const modalWinLabel = involvesUs
+        ? `${a.winPct}% Win`
+        : (a.winPct >= 50 ? `Red ${a.winPct}%` : `Blue ${100 - a.winPct}%`);
+      const modalWinCls = involvesUs
+        ? (a.winPct >= 55 ? "text-[#4ade80]" : a.winPct <= 45 ? "text-[#f87171]" : "text-[#eab308]")
+        : (Math.round(a.margin) > 0 ? "text-[#f87171]" : Math.round(a.margin) < 0 ? "text-[#60a5fa]" : "text-[#eab308]");
+
+      document.getElementById("modal-match-header").innerHTML = `
+        <span class="text-sm font-semibold text-[#f4f4f5] truncate">${escapeHtml(title)}</span>
+        <span class="text-xs font-semibold shrink-0 ${modalWinCls}">${escapeHtml(modalWinLabel)}</span>`;
+
+      if (!state.autoPathsDb) loadAutoPathsDatabase();
+
+      renderMatchModalContent();
+      document.getElementById("match-modal").classList.remove("hidden");
+      syncBodyScrollLock();
+    }
+
+    function setMatchModalTab(tab) {
+      if (state.matchModal.tab === "brief" && state.matchModal.safeKey) {
+        const draftNote = document.getElementById("match-note-input")?.value;
+        if (draftNote !== undefined) {
+          state.matchNotes[state.matchModal.safeKey] = draftNote.trim();
+          safeSaveJSON(STORAGE_KEYS.matchNotes, state.matchNotes);
+        }
+      }
+      state.matchModal.tab = tab === "board" ? "board" : "brief";
+      if (state.matchModal.tab === "board" && !state.autoPathsDb) {
+        loadAutoPathsDatabase();
+      }
+      renderMatchModalContent();
+      const body = document.getElementById("modal-match-body");
+      if (body) body.scrollTop = 0;
+    }
+
+    function syncMatchModalTabBar() {
+      const tab = state.matchModal.tab;
+      const btnBrief = document.getElementById("btn-match-tab-brief");
+      const btnBoard = document.getElementById("btn-match-tab-board");
+      const dot = document.getElementById("match-board-tab-dot");
+      if (btnBrief) btnBrief.className = `h-8 text-xs ${tab === "brief" ? "seg-active" : "seg-idle"}`;
+      if (btnBoard) btnBoard.className = `h-8 text-xs flex items-center justify-center gap-1.5 ${tab === "board" ? "seg-active" : "seg-idle"}`;
+      if (dot) {
+        const b = state.matchBoards[state.matchModal.safeKey];
+        dot.classList.toggle("hidden", !(b && Array.isArray(b.strokes) && b.strokes.length > 0));
+      }
+    }
+
+    function renderMatchModalContent() {
+      syncMatchModalTabBar();
+      if (!state.matchModal.match || !state.matchModal.analysis) return;
+      if (state.matchModal.tab === "board") {
+        renderMatchBoardBody();
+      } else {
+        renderMatchBriefBody();
+      }
+    }
+
+    function renderMatchBriefBody() {
+      const m = state.matchModal.match;
+      const a = state.matchModal.analysis;
+      const safeKey = state.matchModal.safeKey;
+      const involvesUs = state.matchModal.involvesUs;
+      const leftIsRed = state.matchModal.leftIsRed;
+      const myTeam = state.config.team;
+
       const leftLabel = involvesUs ? (a.isRed ? "Red · Our Alliance" : "Blue · Our Alliance") : "Red Alliance";
       const rightLabel = involvesUs ? (a.isRed ? "Blue · Opponents" : "Red · Opponents") : "Blue Alliance";
-      const leftIsRed = involvesUs ? a.isRed : true;
       const leftTextCls = leftIsRed ? "text-[#f87171]" : "text-[#60a5fa]";
       const rightTextCls = leftIsRed ? "text-[#60a5fa]" : "text-[#f87171]";
       const leftBarCls = leftIsRed ? "bg-[#ef4444]" : "bg-[#3b82f6]";
@@ -3377,10 +3505,6 @@
       const modalBarCls = involvesUs
         ? (a.winPct >= 55 ? "bg-[#22c55e]" : a.winPct <= 45 ? "bg-[#ef4444]" : "bg-[#eab308]")
         : (roundedMargin >= 0 ? "bg-[#ef4444]" : "bg-[#3b82f6]");
-
-      document.getElementById("modal-match-header").innerHTML = `
-        <span class="text-sm font-semibold text-[#f4f4f5] truncate">${escapeHtml(title)}</span>
-        <span class="text-xs font-semibold shrink-0 ${modalWinCls}">${escapeHtml(modalWinLabel)}</span>`;
 
       const h2hBar = (label, leftVal, rightVal) => {
         const maxV = Math.max(leftVal, rightVal, 1);
@@ -3419,6 +3543,26 @@
           </button>`;
       };
 
+      // Quick Auto Collision & Whiteboard launch strip
+      let boardPreviewSubtitle = `<span class="text-[#71717a]">Loading vision-tracked auto paths…</span>`;
+      if (state.autoPathsDb) {
+        const board = getMatchBoardState(safeKey, m, leftIsRed);
+        const entries = buildAllianceAutoEntries(m, board, leftIsRed);
+        const col = analyzeAutoCollisions(entries);
+        const activeCnt = entries.filter((e) => e.mode === "single").length;
+        const sketchCnt = (board.strokes || []).length;
+        const sketchPart = sketchCnt ? ` · <span class="text-[#38bdf8]">${sketchCnt} sketch${sketchCnt === 1 ? "" : "es"}</span>` : "";
+        if (activeCnt === 0) {
+          boardPreviewSubtitle = `<span class="text-[#a1a1aa]">Draw routes &amp; move robots${sketchPart}</span>`;
+        } else if (col.highCount > 0) {
+          boardPreviewSubtitle = `<span class="text-[#f87171] font-medium">⚠ ${col.totalCount} overlap risk${col.totalCount === 1 ? "" : "s"}</span><span class="text-[#71717a]"> · ${escapeHtml(col.shortSummary)}${sketchPart}</span>`;
+        } else if (col.warnCount > 0) {
+          boardPreviewSubtitle = `<span class="text-[#fbbf24] font-medium">! ${col.warnCount} shared lane${col.warnCount === 1 ? "" : "s"}</span><span class="text-[#71717a]"> · ${escapeHtml(col.shortSummary)}${sketchPart}</span>`;
+        } else {
+          boardPreviewSubtitle = `<span class="text-[#4ade80] font-medium">✓ ${activeCnt}/3 autos clear</span><span class="text-[#71717a]"> · no collisions${sketchPart}</span>`;
+        }
+      }
+
       const activeTags = state.matchTags[safeKey] || [];
       const savedNote = state.matchNotes[safeKey] || "";
       const isRealKey = !String(safeKey).startsWith("hypo_");
@@ -3436,6 +3580,18 @@
             <div class="h-full rounded-full ${modalBarCls}" style="width:${a.winPct}%"></div>
           </div>
         </div>
+
+        <button type="button" onclick="setMatchModalTab('board')"
+          class="w-full text-left bg-[#0d0e10] border border-[#242834] hover:border-[#38bdf8]/50 rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-2 transition">
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-[#f4f4f5] flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-[#38bdf8] shrink-0"></span>
+              <span>3-Robot Auto Plan &amp; Whiteboard</span>
+            </div>
+            <div class="text-[11px] mt-0.5 truncate">${boardPreviewSubtitle}</div>
+          </div>
+          <span class="px-2.5 py-1 btn-secondary text-[11px] font-semibold text-[#93c5fd] shrink-0">Open →</span>
+        </button>
 
         <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg p-3.5 space-y-2.5">
           <div class="flex items-center justify-between text-[11px] font-medium">
@@ -3480,9 +3636,1471 @@
             <a href="https://www.statbotics.io/match/${encodeURIComponent(safeKey)}" target="_blank" rel="noopener" class="py-2 btn-secondary text-center text-xs">Statbotics →</a>
             <a href="https://www.thebluealliance.com/match/${encodeURIComponent(safeKey)}" target="_blank" rel="noopener" class="py-2 btn-secondary text-center text-xs">TBA →</a>
           </div>` : ""}`;
+    }
 
-      document.getElementById("match-modal").classList.remove("hidden");
-      syncBodyScrollLock();
+    // =========================================================================
+    // 9B. 3-ROBOT AUTO COLLISION OVERLAY & FINGER WHITEBOARD
+    // =========================================================================
+    const BOARD_ROBOT_COLORS = [
+      { hex: "#38bdf8", glow: "#0284c7", soft: "rgba(56,189,248,0.14)", label: "Sky" },
+      { hex: "#f59e0b", glow: "#d97706", soft: "rgba(245,158,11,0.14)", label: "Amber" },
+      { hex: "#c084fc", glow: "#9333ea", soft: "rgba(192,132,252,0.14)", label: "Violet" }
+    ];
+
+    const BOARD_PEN_SWATCHES = [
+      { hex: "#38bdf8", title: "Robot 1 / Sky" },
+      { hex: "#f59e0b", title: "Robot 2 / Amber" },
+      { hex: "#c084fc", title: "Robot 3 / Violet" },
+      { hex: "#ef4444", title: "Defense / Alert" },
+      { hex: "#f4f4f5", title: "White" }
+    ];
+
+    function getOrderedAllianceTeams(m, side, leftIsRed) {
+      const myTeam = state.config.team;
+      const sideIsRed = side === "ours" ? leftIsRed : !leftIsRed;
+      const raw = (sideIsRed ? (m.red || []) : (m.blue || [])).map(Number).filter(Boolean);
+      const unique = Array.from(new Set(raw));
+      unique.sort((a, b) => {
+        if (a === myTeam) return -1;
+        if (b === myTeam) return 1;
+        return (getTeamInfo(b).epa || 0) - (getTeamInfo(a).epa || 0);
+      });
+      return { teams: unique.slice(0, 3), isRed: sideIsRed };
+    }
+
+    function getTeamSortedAutos(teamNum, preferEventKey) {
+      const td = state.autoPathsDb?.teams?.[String(Number(teamNum))];
+      if (!td || !Array.isArray(td.autos) || !td.autos.length) return [];
+      const pref = sanitizeKey(preferEventKey || state.config.activeEventKey || "").toLowerCase();
+      return [...td.autos].sort((a, b) => {
+        const aPref = a.ev === pref ? 1 : 0;
+        const bPref = b.ev === pref ? 1 : 0;
+        if (aPref !== bPref) return bPref - aPref;
+        return 0;
+      });
+    }
+
+    function pickDefaultAutoIdForTeam(teamNum, m) {
+      const autos = getTeamSortedAutos(teamNum, m?.event_key);
+      if (!autos.length) return "none";
+      const matchKey = sanitizeKey(m?.key || "").toLowerCase();
+      const exact = autos.find((a) => String(a.id || "").toLowerCase() === matchKey);
+      if (exact) return exact.id;
+
+      const prefEv = sanitizeKey(m?.event_key || state.config.activeEventKey || "").toLowerCase();
+      const pool = autos.filter((a) => a.ev === prefEv);
+      const candidates = pool.length ? pool : autos;
+
+      // Prefer most common start lane, then highest fuel & clean quality
+      const laneFreq = {};
+      candidates.forEach((a) => {
+        const lk = a.sl || "u";
+        if (lk !== "u") laneFreq[lk] = (laneFreq[lk] || 0) + 1;
+      });
+      const topLane = Object.entries(laneFreq).sort((x, y) => y[1] - x[1])[0]?.[0] || null;
+      const lanePool = topLane ? candidates.filter((a) => a.sl === topLane) : candidates;
+
+      const ranked = [...lanePool].sort((a, b) => {
+        const qa = a.q === "g" ? 2 : a.q === "p" ? 1 : 0;
+        const qb = b.q === "g" ? 2 : b.q === "p" ? 1 : 0;
+        const fa = Number(a.f ?? -1);
+        const fb = Number(b.f ?? -1);
+        if (fb !== fa) return fb - fa;
+        if (qb !== qa) return qb - qa;
+        return Number(b.dm || 0) - Number(a.dm || 0);
+      });
+      return ranked[0]?.id || candidates[0].id;
+    }
+
+    function getMatchBoardState(safeKey, m, leftIsRed) {
+      let board = state.matchBoards[safeKey];
+      if (!board || typeof board !== "object") {
+        board = {
+          side: "ours",
+          view: "half",
+          selected: {},
+          strokes: [],
+          tokens: {},
+          showTokens: false
+        };
+        state.matchBoards[safeKey] = board;
+      }
+      if (!board.selected || typeof board.selected !== "object") board.selected = {};
+      if (!Array.isArray(board.strokes)) board.strokes = [];
+      if (!board.tokens || typeof board.tokens !== "object") board.tokens = {};
+      if (board.side !== "ours" && board.side !== "opp") board.side = "ours";
+      if (board.view !== "half" && board.view !== "full") board.view = "half";
+
+      if (state.autoPathsDb && m) {
+        const allSix = Array.from(new Set([...(m.red || []), ...(m.blue || [])].map(Number).filter(Boolean)));
+        allSix.forEach((num) => {
+          const k = String(num);
+          if (!board.selected[k]) {
+            board.selected[k] = pickDefaultAutoIdForTeam(num, m);
+          }
+        });
+      }
+      return board;
+    }
+
+    function saveMatchBoardState(safeKey) {
+      if (!safeKey || !state.matchBoards[safeKey]) return;
+      safeSaveJSON(STORAGE_KEYS.matchBoards, state.matchBoards);
+      syncMatchModalTabBar();
+      renderMatchesTab();
+      renderPlayoffsTab();
+    }
+
+    function buildAllianceAutoEntries(m, board, leftIsRed) {
+      const db = state.autoPathsDb;
+      const isV2 = Boolean(db?.v === 2);
+      const { teams } = getOrderedAllianceTeams(m, board.side, leftIsRed);
+
+      return teams.map((teamNum, slotIdx) => {
+        const color = BOARD_ROBOT_COLORS[slotIdx % BOARD_ROBOT_COLORS.length];
+        const autos = getTeamSortedAutos(teamNum, m?.event_key);
+        const selId = board.selected[String(teamNum)] || (autos.length ? pickDefaultAutoIdForTeam(teamNum, m) : "none");
+
+        if (!autos.length || selId === "none") {
+          return { team: teamNum, slotIdx, color, autos: [], selId: "none", mode: "none", auto: null, pts: [], bursts: [], allDecoded: [] };
+        }
+        if (selId === "off") {
+          return { team: teamNum, slotIdx, color, autos, selId: "off", mode: "off", auto: null, pts: [], bursts: [], allDecoded: [] };
+        }
+        if (selId === "all") {
+          const allDecoded = autos.slice(0, 16).map((a) => ({
+            a,
+            pts: decodeAutoPoints(a),
+            bursts: decodeAutoBursts(a, isV2 || Array.isArray(a.p))
+          }));
+          return { team: teamNum, slotIdx, color, autos, selId: "all", mode: "all", auto: null, pts: [], bursts: [], allDecoded };
+        }
+        const chosen = autos.find((a) => a.id === selId) || autos[0];
+        const pts = decodeAutoPoints(chosen);
+        const bursts = decodeAutoBursts(chosen, isV2 || Array.isArray(chosen.p));
+        return { team: teamNum, slotIdx, color, autos, selId: chosen.id, mode: "single", auto: chosen, pts, bursts, allDecoded: [] };
+      });
+    }
+
+    function resampleAutoPolyline(pts, stepM = 0.28) {
+      const cleanRuns = [];
+      let cur = [];
+      for (let i = 0; i < pts.length; i++) {
+        if (!pts[i]) {
+          if (cur.length) { cleanRuns.push(cur); cur = []; }
+        } else {
+          cur.push([pts[i][0], pts[i][1]]);
+        }
+      }
+      if (cur.length) cleanRuns.push(cur);
+
+      let totalLen = 0;
+      cleanRuns.forEach((run) => {
+        for (let i = 1; i < run.length; i++) {
+          totalLen += Math.hypot(run[i][0] - run[i - 1][0], run[i][1] - run[i - 1][1]);
+        }
+      });
+      const denom = Math.max(totalLen, 0.01);
+
+      const samples = [];
+      let cum = 0;
+      let startPt = null;
+      cleanRuns.forEach((run) => {
+        if (!startPt && run.length) startPt = run[0];
+        if (run.length === 1) {
+          samples.push({ x: run[0][0], y: run[0][1], t: cum / denom });
+          return;
+        }
+        samples.push({ x: run[0][0], y: run[0][1], t: cum / denom });
+        for (let i = 1; i < run.length; i++) {
+          const [x0, y0] = run[i - 1];
+          const [x1, y1] = run[i];
+          const seg = Math.hypot(x1 - x0, y1 - y0);
+          if (seg < 0.001) continue;
+          const steps = Math.max(1, Math.ceil(seg / stepM));
+          for (let s = 1; s <= steps; s++) {
+            const frac = s / steps;
+            const dHere = cum + seg * frac;
+            samples.push({
+              x: x0 + (x1 - x0) * frac,
+              y: y0 + (y1 - y0) * frac,
+              t: dHere / denom
+            });
+          }
+          cum += seg;
+        }
+      });
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (let i = 0; i < samples.length; i++) {
+        const s = samples[i];
+        if (s.x < minX) minX = s.x;
+        if (s.x > maxX) maxX = s.x;
+        if (s.y < minY) minY = s.y;
+        if (s.y > maxY) maxY = s.y;
+      }
+      return { startPt, samples, bbox: { minX, maxX, minY, maxY } };
+    }
+
+    function classifyAutoFieldZone(x, y) {
+      if (x >= 12.5) return "Own Zone";
+      if (x >= 11.1) {
+        if (y < 1.8) return "Depot Trench";
+        if (y > 6.3) return "Outpost Trench";
+        if (y < 3.4) return "Depot Bump";
+        if (y > 4.6) return "Outpost Bump";
+        return "Hub";
+      }
+      if (x >= 5.2) return "Midfield";
+      return "Far Side";
+    }
+
+    function analyzePairAutoCollisions(A, B) {
+      if (!A?.startPt || !B?.startPt || !A.samples?.length || !B.samples?.length) {
+        return { high: 0, warn: 0, hotspots: [] };
+      }
+      const pairHotspots = [];
+      const startDist = Math.hypot(A.startPt[0] - B.startPt[0], A.startPt[1] - B.startPt[1]);
+      const sameLane = Boolean(A.auto?.sl && A.auto.sl !== "u" && A.auto.sl === B.auto?.sl);
+
+      // Fast O(1) bounding-box rejection when start points & entire trajectories are far apart
+      if (A.bbox && B.bbox && startDist >= 1.9 && !sameLane) {
+        if (
+          A.bbox.maxX + 0.85 < B.bbox.minX ||
+          B.bbox.maxX + 0.85 < A.bbox.minX ||
+          A.bbox.maxY + 0.85 < B.bbox.minY ||
+          B.bbox.maxY + 0.85 < A.bbox.minY
+        ) {
+          return { high: 0, warn: 0, hotspots: [] };
+        }
+      }
+
+      let pairStartSpot = null;
+      if (startDist < 1.15 || (sameLane && startDist < 1.9)) {
+        pairStartSpot = {
+          x: (A.startPt[0] + B.startPt[0]) / 2,
+          y: (A.startPt[1] + B.startPt[1]) / 2,
+          severity: "high",
+          kind: "start",
+          distM: startDist,
+          teams: [A.team, B.team],
+          label: sameLane ? `${formatAutoLane(A.auto.sl)} start` : "Start overlap"
+        };
+        pairHotspots.push(pairStartSpot);
+      }
+
+      const rawCross = [];
+      for (let aIdx = 0; aIdx < A.samples.length; aIdx++) {
+        const pA = A.samples[aIdx];
+        for (let bIdx = 0; bIdx < B.samples.length; bIdx++) {
+          const pB = B.samples[bIdx];
+          const dx = pA.x - pB.x;
+          if (Math.abs(dx) >= 0.85) continue;
+          const dy = pA.y - pB.y;
+          if (Math.abs(dy) >= 0.85) continue;
+          const d = Math.hypot(dx, dy);
+          if (d >= 0.85) continue;
+          const mx = (pA.x + pB.x) / 2;
+          const my = (pA.y + pB.y) / 2;
+          if (pairStartSpot && Math.hypot(mx - pairStartSpot.x, my - pairStartSpot.y) < 1.35) continue;
+          const dt = Math.abs(pA.t - pB.t);
+          const severity = (dt <= 0.28 || d < 0.42) ? "high" : "warn";
+          rawCross.push({
+            x: mx,
+            y: my,
+            severity,
+            kind: "path",
+            distM: d,
+            dt,
+            teams: [A.team, B.team],
+            label: classifyAutoFieldZone(mx, my)
+          });
+        }
+      }
+
+      rawCross.sort((u, v) => {
+        if (u.severity !== v.severity) return u.severity === "high" ? -1 : 1;
+        return u.distM - v.distM;
+      });
+
+      const keptPair = [];
+      for (const c of rawCross) {
+        if (keptPair.length >= 2) break;
+        if (keptPair.every((k) => Math.hypot(k.x - c.x, k.y - c.y) >= 1.65)) {
+          keptPair.push(c);
+          pairHotspots.push(c);
+        }
+      }
+
+      let high = 0, warn = 0;
+      pairHotspots.forEach((h) => {
+        if (h.severity === "high") high++;
+        else warn++;
+      });
+      return { high, warn, hotspots: pairHotspots };
+    }
+
+    function analyzeAutoCollisions(entries) {
+      const active = entries
+        .filter((e) => e.mode === "single" && e.pts && e.pts.length >= 2)
+        .map((e) => ({ ...e, ...resampleAutoPolyline(e.pts, 0.28) }))
+        .filter((e) => e.startPt && e.samples.length >= 2);
+
+      const hotspots = [];
+      for (let i = 0; i < active.length; i++) {
+        for (let j = i + 1; j < active.length; j++) {
+          const res = analyzePairAutoCollisions(active[i], active[j]);
+          hotspots.push(...res.hotspots);
+        }
+      }
+
+      hotspots.sort((u, v) => {
+        if (u.severity !== v.severity) return u.severity === "high" ? -1 : 1;
+        if (u.kind !== v.kind) return u.kind === "start" ? -1 : 1;
+        return u.distM - v.distM;
+      });
+
+      const capped = hotspots.slice(0, 5);
+      const highCount = capped.filter((h) => h.severity === "high").length;
+      const warnCount = capped.filter((h) => h.severity === "warn").length;
+
+      let shortSummary = "";
+      if (capped.length) {
+        const first = capped[0];
+        shortSummary = `${first.teams[0]} × ${first.teams[1]} (${first.label})`;
+      }
+      return {
+        highCount,
+        warnCount,
+        totalCount: capped.length,
+        hotspots: capped,
+        shortSummary
+      };
+    }
+
+    function optimizeAllianceMaxFuel() {
+      const m = state.matchModal.match;
+      const safeKey = state.matchModal.safeKey;
+      const db = state.autoPathsDb;
+      if (!m || !safeKey || !db) return;
+
+      const board = getMatchBoardState(safeKey, m, state.matchModal.leftIsRed);
+      const { teams } = getOrderedAllianceTeams(m, board.side, state.matchModal.leftIsRed);
+      const prefEv = sanitizeKey(m.event_key || state.config.activeEventKey || "").toLowerCase();
+
+      // Build up to 10 high-fuel, reliable candidates per robot across all available start lanes
+      const candidateLists = teams.map((teamNum, slotIdx) => {
+        const allAutos = getTeamSortedAutos(teamNum, m.event_key);
+        if (!allAutos.length) {
+          return [{ team: teamNum, slotIdx, mode: "none", id: "none", auto: null, fuel: 0, tie: 0, startPt: null, samples: [] }];
+        }
+
+        // Prefer cleanly tracked autos with a verified starting-line lane (exclude mid-match "Other Start" clips when valid starts exist)
+        const validStart = allAutos.filter((a) => a.q !== "u" && a.sl && a.sl !== "u");
+        const reliable = allAutos.filter((a) => a.q !== "u");
+        const pool = validStart.length ? validStart : (reliable.length ? reliable : allAutos);
+
+        const byLane = {};
+        pool.forEach((a) => {
+          const lk = a.sl || "u";
+          if (!byLane[lk]) byLane[lk] = [];
+          byLane[lk].push(a);
+        });
+
+        const pickedMap = new Map();
+        const sortByFuel = (list) => [...list].sort((a, b) => {
+          const fb = Number(b.f ?? -1), fa = Number(a.f ?? -1);
+          if (fb !== fa) return fb - fa;
+          const qb = b.q === "g" ? 1 : 0, qa = a.q === "g" ? 1 : 0;
+          if (qb !== qa) return qb - qa;
+          const eb = b.ev === prefEv ? 1 : 0, ea = a.ev === prefEv ? 1 : 0;
+          return eb - ea;
+        });
+
+        // Take top 3 highest-fuel routes per start lane so every lane & path variant is represented
+        Object.values(byLane).forEach((laneList) => {
+          const sorted = sortByFuel(laneList);
+          sorted.slice(0, 3).forEach((a) => pickedMap.set(a.id, a));
+        });
+
+        // Fill remaining slots (up to 24) with overall highest-fuel autos across all lanes
+        for (const a of sortByFuel(pool)) {
+          if (pickedMap.size >= 24) break;
+          pickedMap.set(a.id, a);
+        }
+
+        return Array.from(pickedMap.values()).map((a) => {
+          const pts = decodeAutoPoints(a);
+          const res = resampleAutoPolyline(pts, 0.28);
+          return {
+            team: teamNum,
+            slotIdx,
+            mode: "single",
+            id: a.id,
+            auto: a,
+            fuel: Math.max(0, Number(a.f ?? 0)),
+            tie: (a.q === "g" ? 0.25 : 0) + (a.ev === prefEv ? 0.15 : 0),
+            startPt: res.startPt,
+            samples: res.samples,
+            bbox: res.bbox
+          };
+        });
+      });
+
+      const l0 = candidateLists[0] || [{ mode: "none", id: "none", fuel: 0, tie: 0, startPt: null, samples: [] }];
+      const l1 = candidateLists[1] || [{ mode: "none", id: "none", fuel: 0, tie: 0, startPt: null, samples: [] }];
+      const l2 = candidateLists[2] || [{ mode: "none", id: "none", fuel: 0, tie: 0, startPt: null, samples: [] }];
+
+      // Precompute exact pairwise collision counts once (super fast even for 10x10x10 combos)
+      const buildPairGrid = (listA, listB) => listA.map((a) => listB.map((b) => analyzePairAutoCollisions(a, b)));
+      const p01 = buildPairGrid(l0, l1);
+      const p02 = buildPairGrid(l0, l2);
+      const p12 = buildPairGrid(l1, l2);
+
+      let bestCombo = null;
+      let bestScore = -Infinity;
+      let bestMeta = { high: 0, warn: 0, fuel: 0 };
+
+      for (let i = 0; i < l0.length; i++) {
+        for (let j = 0; j < l1.length; j++) {
+          const c01 = p01[i][j];
+          for (let k = 0; k < l2.length; k++) {
+            const c02 = p02[i][k];
+            const c12 = p12[j][k];
+            const high = c01.high + c02.high + c12.high;
+            const warn = c01.warn + c02.warn + c12.warn;
+            const totalFuel = l0[i].fuel + l1[j].fuel + l2[k].fuel;
+            const tie = l0[i].tie + l1[j].tie + l2[k].tie;
+            // Strict hierarchy: 1) zero direct/start collisions, 2) zero timing overlaps, 3) MAX total alliance fuel
+            const score = -(high * 100000) - (warn * 5000) + (totalFuel * 10) + tie;
+            if (score > bestScore) {
+              bestScore = score;
+              bestCombo = [l0[i], l1[j], l2[k]];
+              bestMeta = { high, warn, fuel: totalFuel };
+            }
+          }
+        }
+      }
+
+      if (!bestCombo) return;
+      state.matchModal.showAutos = true;
+      bestCombo.forEach((c) => {
+        if (c.team && c.id) board.selected[String(c.team)] = c.id;
+      });
+      saveMatchBoardState(safeKey);
+      renderMatchBoardBody();
+
+      const splitTxt = bestCombo
+        .filter((c) => c.team && c.mode === "single")
+        .map((c) => `${c.team}: ${c.fuel}`)
+        .join(" · ");
+
+      if (bestMeta.high === 0 && bestMeta.warn === 0) {
+        showToast(`Max Fuel: ${bestMeta.fuel} fuel · 0 collisions (${splitTxt})`, "success");
+      } else if (bestMeta.high === 0) {
+        showToast(`Max Fuel: ${bestMeta.fuel} fuel · clear starts (${splitTxt})`, "success");
+      } else {
+        showToast(`Best available: ${bestMeta.fuel} fuel (${splitTxt})`, "info");
+      }
+    }
+
+    function findClearAutoCombo() {
+      optimizeAllianceMaxFuel();
+    }
+
+    function getMatchBoardMetrics(field, view, entries) {
+      const L = Number(field?.length || 16.541);
+      const FW = Number(field?.width || 8.069);
+
+      let viewMinX = 0;
+      if (view === "half") {
+        let minPathX = L;
+        (entries || []).forEach((e) => {
+          if (e.mode === "single") {
+            e.pts.forEach((p) => { if (p && p[0] < minPathX) minPathX = p[0]; });
+            e.bursts.forEach((b) => { if (b && b[0] < minPathX) minPathX = b[0]; });
+          } else if (e.mode === "all") {
+            e.allDecoded.forEach((d) => {
+              d.pts.forEach((p) => { if (p && p[0] < minPathX) minPathX = p[0]; });
+            });
+          }
+        });
+        viewMinX = minPathX < 5.8 ? Math.max(0, Math.floor((minPathX - 0.5) * 2) / 2) : 5.4;
+      }
+
+      const viewMaxX = L;
+      const spanX = Math.max(6, viewMaxX - viewMinX);
+      const W = 540;
+      const padX = 10, padY = 10;
+      const s = (W - 2 * padX) / spanX;
+      const H = Math.round(FW * s + 2 * padY);
+
+      const m2px = (x, y) => [padX + (viewMaxX - x) * s, padY + y * s];
+      const px2m = (pxVal, pyVal) => [
+        Math.max(0, Math.min(L, viewMaxX - (pxVal - padX) / s)),
+        Math.max(0, Math.min(FW, (pyVal - padY) / s))
+      ];
+      return { L, FW, viewMinX, viewMaxX, W, H, padX, padY, s, m2px, px2m };
+    }
+
+    function getBoardTokenModels(m, board, entries, metrics, leftIsRed) {
+      const activeSide = getOrderedAllianceTeams(m, board.side, leftIsRed);
+      const oppSide = getOrderedAllianceTeams(m, board.side === "ours" ? "opp" : "ours", leftIsRed);
+      const L = metrics.L;
+      const FW = metrics.FW;
+
+      const defaultYs = [1.55, FW / 2, FW - 1.55];
+      const list = [];
+
+      activeSide.teams.forEach((num, idx) => {
+        const key = String(num);
+        const saved = board.tokens?.[key];
+        let x = L - 2.15;
+        let y = defaultYs[idx % 3];
+        if (Array.isArray(saved) && saved.length === 2) {
+          x = saved[0];
+          y = saved[1];
+        } else {
+          const entry = entries.find((e) => e.team === num);
+          const firstPt = entry?.mode === "single" ? entry.pts.find((p) => Array.isArray(p)) : null;
+          if (firstPt) {
+            x = Math.max(0.6, Math.min(L - 0.6, firstPt[0]));
+            y = Math.max(0.6, Math.min(FW - 0.6, firstPt[1]));
+          }
+        }
+        list.push({
+          team: num,
+          x,
+          y,
+          isRed: activeSide.isRed,
+          ringColor: BOARD_ROBOT_COLORS[idx % BOARD_ROBOT_COLORS.length].hex,
+          isPrimary: true
+        });
+      });
+
+      if (board.view === "full") {
+        oppSide.teams.forEach((num, idx) => {
+          const key = String(num);
+          const saved = board.tokens?.[key];
+          const x = Array.isArray(saved) && saved.length === 2 ? saved[0] : 2.15;
+          const y = Array.isArray(saved) && saved.length === 2 ? saved[1] : defaultYs[idx % 3];
+          list.push({
+            team: num,
+            x,
+            y,
+            isRed: oppSide.isRed,
+            ringColor: oppSide.isRed ? "#fca5a5" : "#93c5fd",
+            isPrimary: false
+          });
+        });
+      }
+      return list;
+    }
+
+    function buildStrokeSvgMarkup(stroke, metrics) {
+      const pts = stroke?.pts || [];
+      if (pts.length < 2) return "";
+      const coords = pts.map(([x, y]) => {
+        const [px, py] = metrics.m2px(x, y);
+        return `${px.toFixed(1)},${py.toFixed(1)}`;
+      }).join(" ");
+      const color = stroke.c || "#38bdf8";
+      let out = `<polyline points="${coords}" fill="none" stroke="#09090b" stroke-width="6.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.45" />`;
+      out += `<polyline points="${coords}" fill="none" stroke="${escapeHtml(color)}" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.95" />`;
+
+      if (stroke.arrow) {
+        const last = pts[pts.length - 1];
+        // Find a point ~0.35m back for clean stable arrowhead angle
+        let prev = pts[pts.length - 2];
+        for (let i = pts.length - 2; i >= 0; i--) {
+          if (Math.hypot(last[0] - pts[i][0], last[1] - pts[i][1]) >= 0.32) {
+            prev = pts[i];
+            break;
+          }
+        }
+        const [p1x, p1y] = metrics.m2px(prev[0], prev[1]);
+        const [p2x, p2y] = metrics.m2px(last[0], last[1]);
+        if (Math.hypot(p2x - p1x, p2y - p1y) > 3) {
+          const ang = Math.atan2(p2y - p1y, p2x - p1x);
+          const sz = 11.5;
+          const lX = p2x - sz * Math.cos(ang - 0.52);
+          const lY = p2y - sz * Math.sin(ang - 0.52);
+          const rX = p2x - sz * Math.cos(ang + 0.52);
+          const rY = p2y - sz * Math.sin(ang + 0.52);
+          out += `<polyline points="${lX.toFixed(1)},${lY.toFixed(1)} ${p2x.toFixed(1)},${p2y.toFixed(1)} ${rX.toFixed(1)},${rY.toFixed(1)}" fill="none" stroke="#09090b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity="0.45" />`;
+          out += `<polyline points="${lX.toFixed(1)},${lY.toFixed(1)} ${p2x.toFixed(1)},${p2y.toFixed(1)} ${rX.toFixed(1)},${rY.toFixed(1)}" fill="none" stroke="${escapeHtml(color)}" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" />`;
+        }
+      }
+      return out;
+    }
+
+    function buildMatchBoardSvg(field, m, board, entries, collisions, metrics, leftIsRed) {
+      const { L, FW, viewMinX, viewMaxX, W, H, m2px } = metrics;
+      const zb = field?.zone_bounds || {};
+      const ownX0 = zb.red_alliance_zone ? zb.red_alliance_zone[0] : 12.5126;
+      const oppX1 = zb.blue_alliance_zone ? zb.blue_alliance_zone[1] : 4.0284;
+      const activeIsRed = board.side === "ours" ? leftIsRed : !leftIsRed;
+      const ownWallColor = activeIsRed ? "#ef4444" : "#3b82f6";
+      const oppWallColor = activeIsRed ? "#3b82f6" : "#ef4444";
+
+      const rectMeters = (x0, y0, x1, y1, fill, extra = "") => {
+        const cx0 = Math.max(viewMinX, x0);
+        const cx1 = Math.min(viewMaxX, x1);
+        if (cx1 <= cx0) return "";
+        const [a, b] = m2px(cx1, y0);
+        const [d, e] = m2px(cx0, y1);
+        return `<rect x="${a.toFixed(1)}" y="${b.toFixed(1)}" width="${Math.max(0, d - a).toFixed(1)}" height="${Math.max(0, e - b).toFixed(1)}" fill="${fill}" ${extra} />`;
+      };
+
+      let fieldSvg = `<rect x="0" y="0" width="${W}" height="${H}" fill="#0b0c0f" />`;
+      fieldSvg += rectMeters(viewMinX, 0, viewMaxX, FW, "#12141a", `rx="6"`);
+      fieldSvg += rectMeters(ownX0, 0, L, FW, activeIsRed ? "rgba(239,68,68,0.065)" : "rgba(59,130,246,0.07)");
+      if (board.view === "full") {
+        fieldSvg += rectMeters(0, 0, oppX1, FW, activeIsRed ? "rgba(59,130,246,0.055)" : "rgba(239,68,68,0.055)");
+      }
+
+      // Field outer border
+      const [bx0, by0] = m2px(viewMaxX, 0);
+      const [bx1, by1] = m2px(viewMinX, FW);
+      fieldSvg += `<rect x="${bx0.toFixed(1)}" y="${by0.toFixed(1)}" width="${(bx1 - bx0).toFixed(1)}" height="${(by1 - by0).toFixed(1)}" rx="6" fill="none" stroke="#262b38" stroke-width="1.4" />`;
+
+      // Crisp thin alliance wall indicator bars (Left = Active Alliance, Right = Opponents in Full Field)
+      fieldSvg += `<rect x="${bx0.toFixed(1)}" y="${(by0 + 4).toFixed(1)}" width="3.5" height="${Math.max(0, by1 - by0 - 8).toFixed(1)}" rx="1.5" fill="${ownWallColor}" opacity="0.85" />`;
+      if (board.view === "full") {
+        fieldSvg += `<rect x="${(bx1 - 3.5).toFixed(1)}" y="${(by0 + 4).toFixed(1)}" width="3.5" height="${Math.max(0, by1 - by0 - 8).toFixed(1)}" rx="1.5" fill="${oppWallColor}" opacity="0.7" />`;
+      }
+
+      // Center line
+      const centerX = field?.center_x || L / 2;
+      if (centerX > viewMinX + 0.3) {
+        const [cx, cy0] = m2px(centerX, 0);
+        const [, cy1] = m2px(centerX, FW);
+        fieldSvg += `<line x1="${cx.toFixed(1)}" y1="${cy0.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${cy1.toFixed(1)}" stroke="#2e3445" stroke-width="1.2" stroke-dasharray="5 5" />`;
+      }
+
+      // Field elements (Own side + Opponent side when in Full Field)
+      (field?.elements || []).forEach((e) => {
+        if (e.alliance === "blue" && viewMinX > 5.0) return;
+        const polyPts = (e.poly || []).filter(([x]) => x >= viewMinX - 0.5);
+        if (polyPts.length < 3) return;
+        const xs = polyPts.map((p) => p[0]);
+        const ys = polyPts.map((p) => p[1]);
+        const minEx = Math.max(viewMinX, Math.min(...xs));
+        const maxEx = Math.min(viewMaxX, Math.max(...xs));
+        const minEy = Math.min(...ys);
+        const maxEy = Math.max(...ys);
+        if (maxEx <= minEx) return;
+        const [rx, ry] = m2px(maxEx, minEy);
+        const [rx2, ry2] = m2px(minEx, maxEy);
+        const rw = Math.max(1, rx2 - rx);
+        const rh = Math.max(1, ry2 - ry);
+
+        if (e.kind === "hub") {
+          fieldSvg += `<rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="5" fill="#272d3b" stroke="#475166" stroke-width="1.3" />`;
+        } else if (e.kind === "bump") {
+          fieldSvg += `<rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="2.5" fill="#1b202b" stroke="#2c3344" stroke-width="1" />`;
+        } else if (e.kind === "trench") {
+          fieldSvg += `<rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="2.5" fill="#13161f" stroke="#363f54" stroke-width="1" stroke-dasharray="3 2.5" />`;
+        } else {
+          fieldSvg += `<rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="2.5" fill="#1f2431" />`;
+        }
+      });
+
+      // Clean field labels
+      const lblFont = board.view === "full" ? 8.5 : 10;
+      const [lblOwnX, lblTopY] = m2px(L - 0.42, 0.58);
+      const [, lblBotY] = m2px(L - 0.42, FW - 0.35);
+      const [lblHubX, lblHubY] = m2px(11.92, FW / 2 + 0.14);
+      const [lblMidX] = m2px(Math.max(viewMinX + 1.4, centerX), 0.58);
+      fieldSvg += `<text x="${lblOwnX.toFixed(1)}" y="${lblTopY.toFixed(1)}" fill="#71717a" font-size="${lblFont}" font-weight="600" letter-spacing="0.04em" opacity="0.85">DEPOT</text>`;
+      fieldSvg += `<text x="${lblOwnX.toFixed(1)}" y="${lblBotY.toFixed(1)}" fill="#71717a" font-size="${lblFont}" font-weight="600" letter-spacing="0.04em" opacity="0.85">OUTPOST</text>`;
+      fieldSvg += `<text x="${lblHubX.toFixed(1)}" y="${lblHubY.toFixed(1)}" text-anchor="middle" fill="#cbd5e1" font-size="${board.view === "full" ? 8.5 : 9.5}" font-weight="700" letter-spacing="0.05em">HUB</text>`;
+      fieldSvg += `<text x="${lblMidX.toFixed(1)}" y="${lblTopY.toFixed(1)}" text-anchor="middle" fill="#52525b" font-size="${board.view === "full" ? 8 : 9}" font-weight="600" letter-spacing="0.05em">MIDFIELD</text>`;
+      if (board.view === "full") {
+        const [oppHubX, oppHubY] = m2px(4.62, FW / 2 + 0.14);
+        fieldSvg += `<text x="${oppHubX.toFixed(1)}" y="${oppHubY.toFixed(1)}" text-anchor="middle" fill="#94a3b8" font-size="8" font-weight="700" letter-spacing="0.04em">OPP HUB</text>`;
+      }
+
+      // 3-Robot Auto Paths Layer
+      let glowSvg = "";
+      let pathsSvg = "";
+      let burstsSvg = "";
+      let markersSvg = "";
+
+      const makeFourStar = (cxp, cyp, rOut, rIn) => {
+        const pts = [];
+        for (let k = 0; k < 8; k++) {
+          const ang = (k * Math.PI) / 4 - Math.PI / 2;
+          const r = k % 2 === 0 ? rOut : rIn;
+          pts.push(`${(cxp + r * Math.cos(ang)).toFixed(1)},${(cyp + r * Math.sin(ang)).toFixed(1)}`);
+        }
+        return pts.join(" ");
+      };
+
+      const isFull = board.view === "full";
+      const showTokensNow = Boolean(board.showTokens || state.matchModal.tool === "tokens");
+      const pathStrokeW = isFull ? 2.6 : 3.2;
+      const glowStrokeW = isFull ? 6.5 : 8.0;
+
+      if (state.matchModal.showAutos) {
+        entries.forEach((entry) => {
+          const colHex = entry.color.hex;
+          const glowHex = entry.color.glow;
+
+          if (entry.mode === "all") {
+            entry.allDecoded.forEach(({ pts }) => {
+              let run = [];
+              const flush = () => {
+                if (run.length >= 2) {
+                  const coords = run.map(([x, y]) => {
+                    const [p1, p2] = m2px(x, y);
+                    return `${p1.toFixed(1)},${p2.toFixed(1)}`;
+                  }).join(" ");
+                  pathsSvg += `<polyline points="${coords}" fill="none" stroke="${colHex}" stroke-width="${isFull ? 1.5 : 1.9}" stroke-linecap="round" stroke-linejoin="round" opacity="0.28" />`;
+                }
+                run = [];
+              };
+              pts.forEach((pt) => {
+                if (!pt) flush();
+                else run.push([pt[0], pt[1]]);
+              });
+              flush();
+            });
+            return;
+          }
+
+          if (entry.mode !== "single" || !entry.pts.length) return;
+
+          let curRun = [];
+          let curDet = null;
+          const flushRun = () => {
+            if (curRun.length >= 2) {
+              const coords = curRun.map(([x, y]) => {
+                const [p1, p2] = m2px(x, y);
+                return `${p1.toFixed(1)},${p2.toFixed(1)}`;
+              }).join(" ");
+              if (curDet) {
+                glowSvg += `<polyline points="${coords}" fill="none" stroke="${glowHex}" stroke-width="${glowStrokeW}" stroke-linecap="round" stroke-linejoin="round" opacity="0.2" />`;
+              }
+              pathsSvg += `<polyline points="${coords}" fill="none" stroke="${colHex}" stroke-width="${curDet ? pathStrokeW : 1.9}" stroke-linecap="round" stroke-linejoin="round" opacity="${curDet ? "0.96" : "0.45"}" ${!curDet ? 'stroke-dasharray="4 4.5"' : ""} />`;
+            }
+            curRun = [];
+          };
+
+          let accDist = 0;
+          let prevPt = null;
+          let firstPt = null;
+          let lastPt = null;
+
+          for (let i = 0; i < entry.pts.length; i++) {
+            const pt = entry.pts[i];
+            if (!pt) { flushRun(); prevPt = null; curDet = null; continue; }
+            const [x, y, d] = pt;
+            if (!firstPt) firstPt = pt;
+            lastPt = pt;
+
+            if (curDet === null) { curDet = d; curRun = [[x, y]]; }
+            else if (curDet === d) { curRun.push([x, y]); }
+            else { curRun.push([x, y]); flushRun(); curDet = d; curRun = [[x, y]]; }
+
+            if (prevPt) {
+              const dl = Math.hypot(x - prevPt[0], y - prevPt[1]);
+              accDist += dl;
+              if (accDist >= 2.4 && dl >= 0.05) {
+                accDist = 0;
+                const [p1x, p1y] = m2px(prevPt[0], prevPt[1]);
+                const [p2x, p2y] = m2px(x, y);
+                const ang = Math.atan2(p2y - p1y, p2x - p1x);
+                const mx = (p1x + p2x) / 2, my = (p1y + p2y) / 2;
+                const sz = isFull ? 4.8 : 5.6;
+                const tipX = mx + sz * Math.cos(ang), tipY = my + sz * Math.sin(ang);
+                const lX = mx + sz * Math.cos(ang + 2.45), lY = my + sz * Math.sin(ang + 2.45);
+                const rX = mx + sz * Math.cos(ang - 2.45), rY = my + sz * Math.sin(ang - 2.45);
+                pathsSvg += `<polyline points="${lX.toFixed(1)},${lY.toFixed(1)} ${tipX.toFixed(1)},${tipY.toFixed(1)} ${rX.toFixed(1)},${rY.toFixed(1)}" fill="none" stroke="#ffffff" stroke-width="${isFull ? 1.7 : 2}" stroke-linecap="round" stroke-linejoin="round" opacity="${d ? "0.9" : "0.45"}" />`;
+              }
+            }
+            prevPt = pt;
+          }
+          flushRun();
+
+          // Score / Pass stars
+          entry.bursts.forEach((b) => {
+            const [bxp, byp] = m2px(b[0], b[1]);
+            const isPass = Boolean(b[2]);
+            if (isPass) {
+              const poly = makeFourStar(bxp, byp, isFull ? 5.6 : 7.2, isFull ? 1.8 : 2.3);
+              burstsSvg += `<polygon points="${poly}" fill="#93c5fd" stroke="#0b0c0f" stroke-width="0.9" stroke-linejoin="round" opacity="0.92" />`;
+            } else {
+              burstsSvg += `<circle cx="${bxp.toFixed(1)}" cy="${byp.toFixed(1)}" r="${isFull ? 6.8 : 9.0}" fill="#f59e0b" opacity="0.16" />`;
+              const poly = makeFourStar(bxp, byp, isFull ? 6.4 : 8.0, isFull ? 2.1 : 2.6);
+              burstsSvg += `<polygon points="${poly}" fill="#facc15" stroke="#0b0c0f" stroke-width="1" stroke-linejoin="round" opacity="0.98" />`;
+            }
+          });
+
+          // Colored Start pill with Team Number (or clean colored dot when draggable bumper tokens are visible to avoid duplicate numbers)
+          if (firstPt) {
+            const [sx, sy] = m2px(firstPt[0], firstPt[1]);
+            if (showTokensNow) {
+              markersSvg += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${isFull ? 4.5 : 5.5}" fill="${colHex}" stroke="#09090b" stroke-width="1.5" />`;
+            } else {
+              const pillW = isFull ? 32 : 38;
+              const pillH = isFull ? 15 : 18;
+              markersSvg += `<rect x="${(sx - pillW / 2).toFixed(1)}" y="${(sy - pillH / 2).toFixed(1)}" width="${pillW}" height="${pillH}" rx="${(pillH / 2).toFixed(1)}" fill="${colHex}" stroke="#09090b" stroke-width="1.6" />`;
+              markersSvg += `<text x="${sx.toFixed(1)}" y="${(sy + (isFull ? 3 : 3.5)).toFixed(1)}" text-anchor="middle" fill="#09090b" font-size="${isFull ? 8.2 : 9.5}" font-weight="800">${escapeHtml(entry.team)}</text>`;
+            }
+          }
+
+          // Clean End dot in robot's color
+          if (lastPt) {
+            const [ex, ey] = m2px(lastPt[0], lastPt[1]);
+            markersSvg += `<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="${isFull ? 4.2 : 5.2}" fill="#ffffff" stroke="${colHex}" stroke-width="2.2" />`;
+          }
+        });
+      }
+
+      // Collision Hotspot Overlay
+      let collisionSvg = "";
+      if (state.matchModal.showAutos && collisions?.hotspots?.length) {
+        collisions.hotspots.forEach((h) => {
+          const [cx, cy] = m2px(h.x, h.y);
+          if (h.severity === "high") {
+            collisionSvg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isFull ? 13 : 16}" fill="rgba(239,68,68,0.18)" stroke="#ef4444" stroke-width="1.4" class="collision-pulse" />`;
+            collisionSvg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isFull ? 7.5 : 9}" fill="#ef4444" stroke="#09090b" stroke-width="1.6" />`;
+            collisionSvg += `<text x="${cx.toFixed(1)}" y="${(cy + (isFull ? 2.8 : 3.3)).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-size="${isFull ? 8.5 : 10}" font-weight="800">✕</text>`;
+          } else {
+            collisionSvg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isFull ? 11 : 13.5}" fill="rgba(245,158,11,0.14)" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="3 2.5" />`;
+            collisionSvg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isFull ? 6.5 : 7.8}" fill="#f59e0b" stroke="#09090b" stroke-width="1.4" />`;
+            collisionSvg += `<text x="${cx.toFixed(1)}" y="${(cy + (isFull ? 2.6 : 3.1)).toFixed(1)}" text-anchor="middle" fill="#09090b" font-size="${isFull ? 8.5 : 10}" font-weight="800">!</text>`;
+          }
+        });
+      }
+
+      // Saved Whiteboard Strokes Layer
+      const strokesSvg = (board.strokes || []).map((st) => buildStrokeSvgMarkup(st, metrics)).join("");
+
+      // Draggable Robot Bumper Tokens Layer (shown when showTokens is ON or tool === 'tokens')
+      let tokensSvg = "";
+      if (showTokensNow) {
+        const tokens = getBoardTokenModels(m, board, entries, metrics, leftIsRed);
+        const tw = isFull ? 34 : 42;
+        const th = isFull ? 19 : 23;
+        tokens.forEach((tk) => {
+          const [tx, ty] = m2px(tk.x, tk.y);
+          const fill = tk.isRed ? "#dc2626" : "#2563eb";
+          tokensSvg += `
+            <g data-token-team="${tk.team}" transform="translate(${tx.toFixed(1)}, ${ty.toFixed(1)})">
+              <rect x="${(-tw / 2 - 2).toFixed(1)}" y="${(-th / 2 - 2).toFixed(1)}" width="${tw + 4}" height="${th + 4}" rx="6" fill="none" stroke="${tk.ringColor}" stroke-width="1.6" opacity="${tk.isPrimary ? "0.95" : "0.5"}" />
+              <rect x="${(-tw / 2).toFixed(1)}" y="${(-th / 2).toFixed(1)}" width="${tw}" height="${th}" rx="4.5" fill="${fill}" stroke="#09090b" stroke-width="1.6" />
+              <text x="0" y="${isFull ? 3.2 : 3.8}" text-anchor="middle" fill="#ffffff" font-size="${isFull ? 9 : 10.8}" font-weight="800">${escapeHtml(tk.team)}</text>
+            </g>`;
+        });
+      }
+
+      return `
+        <svg id="match-board-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" class="w-full h-auto block rounded-lg overflow-hidden">
+          ${fieldSvg}
+          ${glowSvg}
+          ${pathsSvg}
+          ${burstsSvg}
+          ${markersSvg}
+          ${collisionSvg}
+          <g id="match-board-strokes-layer">${strokesSvg}</g>
+          <g id="match-board-live-stroke"></g>
+          <g id="match-board-tokens-layer">${tokensSvg}</g>
+        </svg>`;
+    }
+
+    function setMatchBoardSide(side) {
+      const safeKey = state.matchModal.safeKey;
+      const m = state.matchModal.match;
+      if (!safeKey || !m) return;
+      const board = getMatchBoardState(safeKey, m, state.matchModal.leftIsRed);
+      board.side = side === "opp" ? "opp" : "ours";
+      saveMatchBoardState(safeKey);
+      renderMatchBoardBody();
+    }
+
+    function setMatchBoardView(view) {
+      const safeKey = state.matchModal.safeKey;
+      const m = state.matchModal.match;
+      if (!safeKey || !m) return;
+      const board = getMatchBoardState(safeKey, m, state.matchModal.leftIsRed);
+      board.view = view === "full" ? "full" : "half";
+      saveMatchBoardState(safeKey);
+      renderMatchBoardBody();
+    }
+
+    function setMatchBoardTool(tool) {
+      state.matchModal.tool = tool;
+      const safeKey = state.matchModal.safeKey;
+      const m = state.matchModal.match;
+      if (tool === "tokens" && safeKey && m) {
+        const board = getMatchBoardState(safeKey, m, state.matchModal.leftIsRed);
+        board.showTokens = true;
+        saveMatchBoardState(safeKey);
+      }
+      renderMatchBoardBody();
+    }
+
+    function setMatchBoardColor(hex) {
+      state.matchModal.color = hex;
+      state.matchModal.tool = "draw";
+      renderMatchBoardBody();
+    }
+
+    function toggleMatchBoardArrow() {
+      state.matchModal.arrowMode = !state.matchModal.arrowMode;
+      renderMatchBoardBody();
+    }
+
+    function toggleMatchBoardAutos() {
+      state.matchModal.showAutos = !state.matchModal.showAutos;
+      renderMatchBoardBody();
+    }
+
+    function toggleMatchBoardTokensVis() {
+      const safeKey = state.matchModal.safeKey;
+      const m = state.matchModal.match;
+      if (!safeKey || !m) return;
+      const board = getMatchBoardState(safeKey, m, state.matchModal.leftIsRed);
+      board.showTokens = !board.showTokens;
+      if (!board.showTokens && state.matchModal.tool === "tokens") {
+        state.matchModal.tool = "view";
+      }
+      saveMatchBoardState(safeKey);
+      renderMatchBoardBody();
+    }
+
+    function setBoardRobotAuto(teamNum, autoId) {
+      const safeKey = state.matchModal.safeKey;
+      const m = state.matchModal.match;
+      if (!safeKey || !m) return;
+      const board = getMatchBoardState(safeKey, m, state.matchModal.leftIsRed);
+      board.selected[String(Number(teamNum))] = autoId;
+      saveMatchBoardState(safeKey);
+      renderMatchBoardBody();
+    }
+
+    function stepBoardRobotAuto(teamNum, delta) {
+      const safeKey = state.matchModal.safeKey;
+      const m = state.matchModal.match;
+      if (!safeKey || !m) return;
+      const board = getMatchBoardState(safeKey, m, state.matchModal.leftIsRed);
+      const autos = getTeamSortedAutos(teamNum, m.event_key);
+      if (!autos.length) return;
+      const options = [...autos.map((a) => a.id), "all", "off"];
+      const cur = board.selected[String(Number(teamNum))] || options[0];
+      const idx = Math.max(0, options.indexOf(cur));
+      const next = options[(idx + delta + options.length) % options.length];
+      board.selected[String(Number(teamNum))] = next;
+      saveMatchBoardState(safeKey);
+      renderMatchBoardBody();
+    }
+
+    function undoMatchBoardStroke() {
+      const safeKey = state.matchModal.safeKey;
+      const m = state.matchModal.match;
+      if (!safeKey || !m) return;
+      const board = getMatchBoardState(safeKey, m, state.matchModal.leftIsRed);
+      if (!board.strokes.length) return;
+      board.strokes.pop();
+      saveMatchBoardState(safeKey);
+      renderMatchBoardBody();
+    }
+
+    function clearMatchBoardDrawings() {
+      const safeKey = state.matchModal.safeKey;
+      const m = state.matchModal.match;
+      if (!safeKey || !m) return;
+      const board = getMatchBoardState(safeKey, m, state.matchModal.leftIsRed);
+      board.strokes = [];
+      board.tokens = {};
+      saveMatchBoardState(safeKey);
+      renderMatchBoardBody();
+      showToast("Whiteboard cleared", "info");
+    }
+
+    async function exportMatchBoardPng() {
+      const svgEl = document.getElementById("match-board-svg");
+      const m = state.matchModal.match;
+      const safeKey = state.matchModal.safeKey;
+      if (!svgEl || !m) return;
+
+      try {
+        const board = getMatchBoardState(safeKey, m, state.matchModal.leftIsRed);
+        const sideInfo = getOrderedAllianceTeams(m, board.side, state.matchModal.leftIsRed);
+        const matchTitle = m._customTitle || (m.comp_level === "qm" ? `QM ${m.match_number}` : formatPlayoffMatchTitle(m));
+        const allianceLabel = `${sideInfo.isRed ? "RED" : "BLUE"} ALLIANCE · ${sideInfo.teams.join(" · ")}`;
+
+        const vb = svgEl.viewBox.baseVal;
+        const scale = 2;
+        const outW = Math.round(vb.width * scale);
+        const svgH = Math.round(vb.height * scale);
+        const headH = 66;
+        const outH = svgH + headH;
+
+        const clone = svgEl.cloneNode(true);
+        clone.setAttribute("width", String(outW));
+        clone.setAttribute("height", String(svgH));
+        const xml = new XMLSerializer().serializeToString(clone);
+        const svgBlob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
+        const svgUrl = URL.createObjectURL(svgBlob);
+
+        const img = new Image();
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = reject;
+          img.src = svgUrl;
+        });
+
+        const canvas = document.createElement("canvas");
+        canvas.width = outW;
+        canvas.height = outH;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#09090b";
+        ctx.fillRect(0, 0, outW, outH);
+
+        // Clean top header bar
+        ctx.fillStyle = sideInfo.isRed ? "#ef4444" : "#3b82f6";
+        ctx.fillRect(20, 18, 6, 30);
+        ctx.fillStyle = "#f4f4f5";
+        ctx.font = "700 22px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+        ctx.fillText(`4907 STRATEGY · ${matchTitle}`, 38, 36);
+        ctx.fillStyle = "#a1a1aa";
+        ctx.font = "600 15px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+        ctx.fillText(allianceLabel, 38, 56);
+
+        ctx.drawImage(img, 0, headH, outW, svgH);
+        URL.revokeObjectURL(svgUrl);
+
+        const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+        if (!pngBlob) throw new Error("PNG export failed");
+
+        const fname = `4907-${safeKey || "match"}-board.png`;
+        const file = new File([pngBlob], fname, { type: "image/png" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({ files: [file], title: `4907 · ${matchTitle} Board` });
+            return;
+          } catch (e) {
+            if (e?.name === "AbortError") return;
+          }
+        }
+        const dlUrl = URL.createObjectURL(pngBlob);
+        const a = document.createElement("a");
+        a.href = dlUrl;
+        a.download = fname;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(dlUrl), 1200);
+        showToast("Board PNG saved", "success");
+      } catch (err) {
+        showToast("Could not export PNG", "error");
+      }
+    }
+
+    function distPointToSegM(px, py, ax, ay, bx, by) {
+      const dx = bx - ax, dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      if (len2 < 1e-6) return Math.hypot(px - ax, py - ay);
+      const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+      return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+    }
+
+    function bindMatchBoardInteractions() {
+      const svg = document.getElementById("match-board-svg");
+      const metrics = state.matchModal.metrics;
+      const safeKey = state.matchModal.safeKey;
+      const m = state.matchModal.match;
+      if (!svg || !metrics || !safeKey || !m) return;
+
+      const tool = state.matchModal.tool;
+      if (tool === "view") return;
+
+      const board = getMatchBoardState(safeKey, m, state.matchModal.leftIsRed);
+      const liveLayer = document.getElementById("match-board-live-stroke");
+
+      const getEventMeters = (e) => {
+        const rect = svg.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        const sx = ((e.clientX - rect.left) / rect.width) * metrics.W;
+        const sy = ((e.clientY - rect.top) / rect.height) * metrics.H;
+        return metrics.px2m(sx, sy);
+      };
+
+      const eraseAtMeters = (mx, my) => {
+        const before = board.strokes.length;
+        board.strokes = board.strokes.filter((st) => {
+          const pts = st.pts || [];
+          for (let i = 1; i < pts.length; i++) {
+            if (distPointToSegM(mx, my, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]) < 0.65) {
+              return false;
+            }
+          }
+          return true;
+        });
+        if (board.strokes.length !== before) {
+          const strokesLayer = document.getElementById("match-board-strokes-layer");
+          if (strokesLayer) {
+            strokesLayer.innerHTML = board.strokes.map((st) => buildStrokeSvgMarkup(st, metrics)).join("");
+          }
+          saveMatchBoardState(safeKey);
+        }
+      };
+
+      let activePointerId = null;
+      let draftPts = [];
+      let draggingTokenTeam = null;
+      let draggingTokenEl = null;
+
+      svg.onpointerdown = (e) => {
+        if (e.button && e.button !== 0) return;
+        const pt = getEventMeters(e);
+        if (!pt) return;
+        const [mx, my] = pt;
+
+        if (tool === "erase") {
+          activePointerId = e.pointerId;
+          try { svg.setPointerCapture(e.pointerId); } catch (err) {}
+          eraseAtMeters(mx, my);
+          e.preventDefault();
+          return;
+        }
+
+        if (tool === "tokens") {
+          const entries = buildAllianceAutoEntries(m, board, state.matchModal.leftIsRed);
+          const tokens = getBoardTokenModels(m, board, entries, metrics, state.matchModal.leftIsRed);
+          let best = null;
+          let bestD = 1.15;
+          tokens.forEach((tk) => {
+            const d = Math.hypot(tk.x - mx, tk.y - my);
+            if (d < bestD) { bestD = d; best = tk; }
+          });
+          if (!best) return;
+          activePointerId = e.pointerId;
+          draggingTokenTeam = best.team;
+          draggingTokenEl = svg.querySelector(`[data-token-team="${best.team}"]`);
+          try { svg.setPointerCapture(e.pointerId); } catch (err) {}
+          e.preventDefault();
+          return;
+        }
+
+        if (tool === "draw") {
+          activePointerId = e.pointerId;
+          draftPts = [[Number(mx.toFixed(2)), Number(my.toFixed(2))]];
+          try { svg.setPointerCapture(e.pointerId); } catch (err) {}
+          e.preventDefault();
+        }
+      };
+
+      svg.onpointermove = (e) => {
+        if (activePointerId !== e.pointerId) return;
+        const pt = getEventMeters(e);
+        if (!pt) return;
+        const [mx, my] = pt;
+
+        if (tool === "erase") {
+          eraseAtMeters(mx, my);
+          e.preventDefault();
+          return;
+        }
+
+        if (tool === "tokens" && draggingTokenTeam != null) {
+          const cx = Number(Math.max(0.45, Math.min(metrics.L - 0.45, mx)).toFixed(2));
+          const cy = Number(Math.max(0.45, Math.min(metrics.FW - 0.45, my)).toFixed(2));
+          board.tokens[String(draggingTokenTeam)] = [cx, cy];
+          if (draggingTokenEl) {
+            const [px, py] = metrics.m2px(cx, cy);
+            draggingTokenEl.setAttribute("transform", `translate(${px.toFixed(1)}, ${py.toFixed(1)})`);
+          }
+          e.preventDefault();
+          return;
+        }
+
+        if (tool === "draw" && draftPts.length) {
+          const prev = draftPts[draftPts.length - 1];
+          if (Math.hypot(mx - prev[0], my - prev[1]) >= 0.14) {
+            draftPts.push([Number(mx.toFixed(2)), Number(my.toFixed(2))]);
+            if (liveLayer) {
+              liveLayer.innerHTML = buildStrokeSvgMarkup({
+                c: state.matchModal.color,
+                arrow: state.matchModal.arrowMode,
+                pts: draftPts
+              }, metrics);
+            }
+          }
+          e.preventDefault();
+        }
+      };
+
+      const finishPointer = (e) => {
+        if (activePointerId !== e.pointerId) return;
+        try { svg.releasePointerCapture(e.pointerId); } catch (err) {}
+        activePointerId = null;
+
+        if (tool === "tokens" && draggingTokenTeam != null) {
+          draggingTokenTeam = null;
+          draggingTokenEl = null;
+          saveMatchBoardState(safeKey);
+          return;
+        }
+
+        if (tool === "draw") {
+          if (liveLayer) liveLayer.innerHTML = "";
+          if (draftPts.length >= 2) {
+            board.strokes.push({
+              c: state.matchModal.color,
+              arrow: state.matchModal.arrowMode,
+              pts: draftPts
+            });
+            saveMatchBoardState(safeKey);
+            renderMatchBoardBody();
+          }
+          draftPts = [];
+        }
+      };
+
+      svg.onpointerup = finishPointer;
+      svg.onpointercancel = finishPointer;
+    }
+
+    function renderMatchBoardBody() {
+      const m = state.matchModal.match;
+      const safeKey = state.matchModal.safeKey;
+      const leftIsRed = state.matchModal.leftIsRed;
+      const involvesUs = state.matchModal.involvesUs;
+      const body = document.getElementById("modal-match-body");
+      if (!m || !safeKey || !body) return;
+
+      const db = state.autoPathsDb;
+      const fallbackField = {
+        length: 16.541,
+        width: 8.069,
+        center_x: 8.2705,
+        zone_bounds: { blue_alliance_zone: [0, 4.0284], red_alliance_zone: [12.5126, 16.541] },
+        elements: []
+      };
+      const field = db?.field || fallbackField;
+      const evNames = db?.evNames || {};
+      const board = getMatchBoardState(safeKey, m, leftIsRed);
+      const entries = db ? buildAllianceAutoEntries(m, board, leftIsRed) : [];
+      const collisions = analyzeAutoCollisions(entries);
+      const metrics = getMatchBoardMetrics(field, board.view, entries);
+      state.matchModal.metrics = metrics;
+
+      const ourSideLabel = involvesUs ? (leftIsRed ? "Red · Ours" : "Blue · Ours") : "Red";
+      const oppSideLabel = involvesUs ? (leftIsRed ? "Blue · Opp" : "Red · Opp") : "Blue";
+      const ourDot = leftIsRed ? "bg-[#ef4444]" : "bg-[#3b82f6]";
+      const oppDot = leftIsRed ? "bg-[#3b82f6]" : "bg-[#ef4444]";
+
+      const tool = state.matchModal.tool;
+      const isInteractive = tool !== "view";
+      const cursorCls = tool === "draw" ? "board-cursor-draw" : tool === "tokens" ? "board-cursor-tokens" : tool === "erase" ? "board-cursor-erase" : "";
+      const activeSingleCount = entries.filter((e) => e.mode === "single").length;
+      const totalCombinedFuel = entries.reduce((sum, e) => sum + (e.mode === "single" && e.auto?.f != null ? Number(e.auto.f) : 0), 0);
+      const hasAnyTrackedAutos = entries.some((e) => e.autos.length > 0);
+      const strokeCount = (board.strokes || []).length;
+
+      // Collision Status + Live Combined Fuel + Optimal Max Fuel Button Banner
+      let statusBannerHtml = "";
+      if (!db) {
+        statusBannerHtml = `
+          <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg px-3 py-2 flex items-center gap-2 text-[11px] text-[#a1a1aa]">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#38bdf8] animate-pulse shrink-0"></span>
+            <span>Loading offline vision-tracked auto paths…</span>
+          </div>`;
+      } else if (!state.matchModal.showAutos) {
+        statusBannerHtml = `
+          <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+            <span class="text-[#a1a1aa]">Auto paths hidden · Clean whiteboard</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              ${hasAnyTrackedAutos ? `<button type="button" onclick="optimizeAllianceMaxFuel()" class="h-7 px-2.5 btn-accent text-[11px] whitespace-nowrap">⚡ Max Fuel</button>` : ""}
+              <button type="button" onclick="toggleMatchBoardAutos()" class="h-7 px-2 btn-secondary text-[11px]">Show</button>
+            </div>
+          </div>`;
+      } else if (activeSingleCount === 0) {
+        statusBannerHtml = `
+          <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+            <span class="text-[#a1a1aa] truncate">Pick autos below or auto-solve best combo</span>
+            ${hasAnyTrackedAutos ? `<button type="button" onclick="optimizeAllianceMaxFuel()" class="h-7 px-2.5 btn-accent text-[11px] whitespace-nowrap shrink-0">⚡ Max Fuel</button>` : ""}
+          </div>`;
+      } else if (collisions.highCount > 0) {
+        const detailLines = collisions.hotspots.slice(0, 2).map((h) => `${h.teams[0]}×${h.teams[1]} (${h.label})`).join(" · ");
+        statusBannerHtml = `
+          <div class="bg-[#ef4444]/10 border border-[#ef4444]/35 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[11px] font-semibold text-[#fca5a5] tabular-nums">⚠ ${collisions.totalCount} Overlap${collisions.totalCount === 1 ? "" : "s"} · ${totalCombinedFuel} fuel</div>
+              <div class="text-[10.5px] text-[#fca5a5]/80 truncate mt-0.5">${escapeHtml(detailLines)}</div>
+            </div>
+            <button type="button" onclick="optimizeAllianceMaxFuel()" class="h-7 px-2.5 rounded-md bg-[#ef4444] hover:bg-[#dc2626] text-white text-[11px] font-semibold whitespace-nowrap shrink-0 transition">⚡ Max Fuel</button>
+          </div>`;
+      } else if (collisions.warnCount > 0) {
+        const detailLines = collisions.hotspots.slice(0, 2).map((h) => `${h.teams[0]}×${h.teams[1]} (${h.label})`).join(" · ");
+        statusBannerHtml = `
+          <div class="bg-[#f59e0b]/10 border border-[#f59e0b]/35 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[11px] font-semibold text-[#fcd34d] tabular-nums">! ${collisions.warnCount} Shared Lane${collisions.warnCount === 1 ? "" : "s"} · ${totalCombinedFuel} fuel</div>
+              <div class="text-[10.5px] text-[#fcd34d]/80 truncate mt-0.5">${escapeHtml(detailLines)}</div>
+            </div>
+            <button type="button" onclick="optimizeAllianceMaxFuel()" class="h-7 px-2.5 btn-secondary text-[11px] font-semibold text-[#fcd34d] whitespace-nowrap shrink-0">⚡ Max Fuel</button>
+          </div>`;
+      } else {
+        statusBannerHtml = `
+          <div class="bg-[#22c55e]/10 border border-[#22c55e]/30 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[11px] font-semibold text-[#4ade80] tabular-nums">✓ Paths Clear · ${totalCombinedFuel} total fuel</div>
+              <div class="text-[10.5px] text-[#86efac]/75 truncate mt-0.5">${activeSingleCount}/3 autos active · 0 collisions</div>
+            </div>
+            ${hasAnyTrackedAutos ? `<button type="button" onclick="optimizeAllianceMaxFuel()" class="h-7 px-2.5 btn-accent text-[11px] whitespace-nowrap shrink-0" title="Find highest-fuel collision-free 3-robot auto combo">⚡ Max Fuel</button>` : ""}
+          </div>`;
+      }
+
+      // Per-Robot Auto Selector Rows
+      const prefEv = sanitizeKey(m.event_key || state.config.activeEventKey || "").toLowerCase();
+      const robotsListHtml = entries.map((e) => {
+        const tInfo = getTeamInfo(e.team);
+        const isMe = e.team === state.config.team;
+        if (!e.autos.length) {
+          return `
+            <div class="px-3 py-2 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${e.color.hex}"></span>
+                <span class="text-xs font-semibold text-[#f4f4f5]">${escapeHtml(e.team)}</span>
+                <span class="text-[11px] text-[#71717a] truncate">${escapeHtml(tInfo.name)}</span>
+              </div>
+              <span class="text-[10.5px] text-[#71717a] shrink-0">No tracked autos</span>
+            </div>`;
+        }
+
+        const metaChip = e.mode === "single" && e.auto
+          ? `${formatAutoLane(e.auto.sl)}${e.auto.f != null ? ` · ${e.auto.f} fuel` : ""}`
+          : (e.mode === "all" ? `All ${e.autos.length} overlaid` : "Hidden");
+
+        return `
+          <div class="px-3 py-2 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${e.color.hex}"></span>
+                <button type="button" onclick="closeModal('match-modal'); openTeamProfile(${Number(e.team)})"
+                  class="text-xs font-semibold ${isMe ? "text-white" : "text-[#e4e4e7]"} hover:underline shrink-0">${escapeHtml(e.team)}</button>
+                <span class="text-[11px] text-[#71717a] truncate">${escapeHtml(tInfo.name)}</span>
+              </div>
+              <span class="text-[10.5px] font-medium shrink-0 tabular-nums" style="color:${e.mode === "off" ? "#71717a" : e.color.hex}">${escapeHtml(metaChip)}</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="stepBoardRobotAuto(${Number(e.team)}, -1)" aria-label="Previous auto for ${e.team}"
+                class="w-7 h-7 btn-secondary text-[11px] flex items-center justify-center shrink-0">◀</button>
+              <select onchange="setBoardRobotAuto(${Number(e.team)}, this.value)" aria-label="Select auto path for ${e.team}"
+                class="flex-1 min-w-0 h-7 field px-2 text-[11px] font-medium">
+                ${e.autos.map((a) => {
+                  const evTag = a.ev !== prefEv ? `${evNames[a.ev] || a.ev} · ` : "";
+                  const fTag = a.f != null ? ` · ${a.f} fuel` : "";
+                  const isExactMatch = String(a.id || "").toLowerCase() === String(safeKey).toLowerCase();
+                  return `<option value="${escapeHtml(a.id)}" ${e.selId === a.id ? "selected" : ""}>${isExactMatch ? "[Played] " : ""}${escapeHtml(evTag)}${escapeHtml(a.l)}${escapeHtml(fTag)} · ${escapeHtml(formatAutoLane(a.sl))}</option>`;
+                }).join("")}
+                <option value="all" ${e.selId === "all" ? "selected" : ""}>All Paths Overlay (${e.autos.length})</option>
+                <option value="off" ${e.selId === "off" ? "selected" : ""}>Hide Path</option>
+              </select>
+              <button type="button" onclick="stepBoardRobotAuto(${Number(e.team)}, 1)" aria-label="Next auto for ${e.team}"
+                class="w-7 h-7 btn-secondary text-[11px] flex items-center justify-center shrink-0">▶</button>
+            </div>
+          </div>`;
+      }).join("");
+
+      const activeHint = tool === "draw"
+        ? "Draw on field · Auto-saved"
+        : tool === "tokens"
+          ? "Drag bumpers on field"
+          : tool === "erase"
+            ? "Tap or drag line to erase"
+            : (board.view === "half" ? "Own half · Zoomed" : "Full field · All 6 robots");
+
+      body.innerHTML = `
+        <!-- Row 1: Alliance Side + Field Zoom -->
+        <div class="flex items-center justify-between gap-2">
+          <div class="seg-track flex items-center shrink-0">
+            <button type="button" onclick="setMatchBoardSide('ours')" class="h-7 px-2.5 text-[11px] flex items-center gap-1.5 ${board.side === "ours" ? "seg-active" : "seg-idle"}">
+              <span class="w-1.5 h-1.5 rounded-full ${ourDot}"></span>
+              <span>${escapeHtml(ourSideLabel)}</span>
+            </button>
+            <button type="button" onclick="setMatchBoardSide('opp')" class="h-7 px-2.5 text-[11px] flex items-center gap-1.5 ${board.side === "opp" ? "seg-active" : "seg-idle"}">
+              <span class="w-1.5 h-1.5 rounded-full ${oppDot}"></span>
+              <span>${escapeHtml(oppSideLabel)}</span>
+            </button>
+          </div>
+
+          <div class="seg-track flex items-center shrink-0">
+            <button type="button" onclick="setMatchBoardView('half')" class="h-7 px-2 text-[11px] ${board.view === "half" ? "seg-active" : "seg-idle"}">Own Half</button>
+            <button type="button" onclick="setMatchBoardView('full')" class="h-7 px-2 text-[11px] ${board.view === "full" ? "seg-active" : "seg-idle"}">Full Field</button>
+          </div>
+        </div>
+
+        <!-- Row 2: Live Collision Status -->
+        ${statusBannerHtml}
+
+        <!-- Row 3: Interactive Field Canvas -->
+        <div class="space-y-1.5">
+          <div class="board-stage ${isInteractive ? "board-stage-interactive" : ""} ${cursorCls} w-full bg-[#0b0c0f] border border-[#1e2025] rounded-lg p-1 transition">
+            ${buildMatchBoardSvg(field, m, board, entries, collisions, metrics, leftIsRed)}
+          </div>
+          <div class="flex items-center justify-between gap-2 text-[10px] text-[#71717a] px-0.5">
+            <div class="flex items-center gap-2.5">
+              <span class="flex items-center gap-1"><span class="text-[#facc15] text-[11px] leading-none">✦</span>Score</span>
+              <span class="flex items-center gap-1"><span class="text-[#93c5fd] text-[11px] leading-none">✦</span>Pass</span>
+              <span class="flex items-center gap-1"><span class="text-[#ef4444] font-bold">✕</span>Overlap</span>
+            </div>
+            <span class="text-[10px] ${isInteractive ? "text-[#93c5fd] font-medium" : "text-[#52525b]"} truncate">${escapeHtml(activeHint)}</span>
+          </div>
+        </div>
+
+        <!-- Row 4: Whiteboard Toolbar -->
+        <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg p-2 space-y-2">
+          <div class="flex items-center justify-between gap-1">
+            <div class="seg-track flex items-center min-w-0">
+              <button type="button" onclick="setMatchBoardTool('view')" class="h-7 px-1.5 text-[10.5px] ${tool === "view" ? "seg-active" : "seg-idle"}">View</button>
+              <button type="button" onclick="setMatchBoardTool('draw')" class="h-7 px-1.5 text-[10.5px] ${tool === "draw" ? "seg-active" : "seg-idle"}">Draw</button>
+              <button type="button" onclick="setMatchBoardTool('tokens')" class="h-7 px-1.5 text-[10.5px] ${tool === "tokens" ? "seg-active" : "seg-idle"}">Robots</button>
+              <button type="button" onclick="setMatchBoardTool('erase')" class="h-7 px-1.5 text-[10.5px] ${tool === "erase" ? "seg-active" : "seg-idle"}">Erase</button>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" onclick="undoMatchBoardStroke()" ${strokeCount === 0 ? "disabled" : ""} title="Undo last stroke"
+                class="h-7 px-1.5 btn-secondary text-[10.5px] ${strokeCount === 0 ? "opacity-40 cursor-not-allowed" : ""}">Undo</button>
+              <button type="button" onclick="clearMatchBoardDrawings()" title="Clear drawings & reset robots"
+                class="h-7 px-1.5 btn-secondary text-[10.5px]">Clear</button>
+              <button type="button" onclick="exportMatchBoardPng()" title="Save or share PNG snapshot"
+                class="h-7 px-1.5 btn-secondary text-[10.5px] text-[#93c5fd]">PNG</button>
+            </div>
+          </div>
+
+          <!-- Compact Draw / Layer Controls -->
+          <div class="flex items-center justify-between gap-2 pt-0.5">
+            <div class="flex items-center gap-1.5">
+              ${BOARD_PEN_SWATCHES.map((sw) => {
+                const active = state.matchModal.color === sw.hex;
+                return `<button type="button" onclick="setMatchBoardColor('${sw.hex}')" title="${escapeHtml(sw.title)}" aria-label="${escapeHtml(sw.title)}"
+                  class="w-5 h-5 rounded-full transition ${active ? "ring-2 ring-white ring-offset-2 ring-offset-[#0d0e10] scale-105" : "opacity-75 hover:opacity-100"}"
+                  style="background:${sw.hex}"></button>`;
+              }).join("")}
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" onclick="toggleMatchBoardArrow()" class="h-6 px-2 rounded-md text-[10.5px] border transition ${state.matchModal.arrowMode ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Arrow →</button>
+              <button type="button" onclick="toggleMatchBoardAutos()" class="h-6 px-2 rounded-md text-[10.5px] border transition ${state.matchModal.showAutos ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Autos</button>
+              <button type="button" onclick="toggleMatchBoardTokensVis()" class="h-6 px-2 rounded-md text-[10.5px] border transition ${board.showTokens ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Bumpers</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 5: 3-Robot Auto Path Pickers -->
+        ${db ? `
+          <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg overflow-hidden">
+            <div class="px-3 py-1.5 border-b border-[#1b1d22] flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[#71717a]">
+              <span>Alliance Auto Paths</span>
+              <span class="normal-case font-normal text-[#52525b]">Tap team # for profile</span>
+            </div>
+            <div class="divide-y divide-[#1b1d22]">${robotsListHtml}</div>
+          </div>` : ""}`;
+
+      bindMatchBoardInteractions();
     }
 
     function toggleMatchTagByIndex(matchKey, tagIdx) {
@@ -6101,6 +7719,7 @@
         activeEventKey: state.config.activeEventKey,
         matchNotes: state.matchNotes,
         matchTags: state.matchTags,
+        matchBoards: state.matchBoards,
         teamNotes: state.teamNotes
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
@@ -6138,6 +7757,15 @@
               }
             });
             safeSaveJSON(STORAGE_KEYS.matchTags, state.matchTags);
+          }
+          if (parsed.matchBoards && typeof parsed.matchBoards === "object") {
+            Object.entries(parsed.matchBoards).forEach(([k, v]) => {
+              const sk = sanitizeKey(k);
+              if (sk && v && typeof v === "object") {
+                state.matchBoards[sk] = v;
+              }
+            });
+            safeSaveJSON(STORAGE_KEYS.matchBoards, state.matchBoards);
           }
           if (parsed.teamNotes && typeof parsed.teamNotes === "object") {
             Object.entries(parsed.teamNotes).forEach(([k, v]) => {
