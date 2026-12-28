@@ -1,5 +1,5 @@
-const CACHE_NAME = "strategy-4907-shell-v9";
-const FONT_CACHE_NAME = "strategy-4907-fonts-v9";
+const CACHE_NAME = "strategy-4907-shell-v10";
+const FONT_CACHE_NAME = "strategy-4907-fonts-v10";
 
 const APP_SHELL = [
   "./",
@@ -7,6 +7,7 @@ const APP_SHELL = [
   "./manifest.webmanifest?v=3",
   "./scouting-data.json",
   "./data/history/2026-bundle.json",
+  "./data/auto-paths.json",
   "./data/frc-teams.json",
   "./vendor/tailwindcss.js",
   "./icons/favicon-32.png?v=3",
