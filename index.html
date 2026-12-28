@@ -218,6 +218,84 @@
     .board-cursor-draw { cursor: crosshair; }
     .board-cursor-tokens { cursor: grab; }
     .board-cursor-erase { cursor: pointer; }
+
+    /* ==================== DESKTOP MODE WIDE LAYOUT ==================== */
+    .desktop-only-nav { display: none; }
+    body.desktop-mode .app-container {
+      max-width: 1320px !important;
+      padding-left: 1.5rem;
+      padding-right: 1.5rem;
+    }
+    body.desktop-mode main.app-container {
+      padding-bottom: 2.5rem;
+    }
+    body.desktop-mode #match-modal-dialog {
+      max-width: 1180px !important;
+      width: 95vw;
+    }
+    body.desktop-mode #comp-switcher-dialog {
+      max-width: 680px !important;
+    }
+    @media (min-width: 820px) {
+      body.desktop-mode .desktop-only-nav { display: flex; }
+      body.desktop-mode #mobile-bottom-nav { display: none; }
+      body.desktop-mode .header-row2-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+      }
+      body.desktop-mode .header-comp-btn {
+        max-width: 460px;
+      }
+      body.desktop-mode #matches-list {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.75rem;
+      }
+      body.desktop-mode #matches-list > * {
+        margin-top: 0 !important;
+      }
+      body.desktop-mode #teams-h2h-view:not(.hidden) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+        gap: 1rem;
+        align-items: start;
+      }
+      body.desktop-mode #teams-h2h-view > * {
+        margin-top: 0 !important;
+      }
+      body.desktop-mode #tab-setup:not(.hidden) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1rem;
+        align-items: start;
+      }
+      body.desktop-mode #tab-setup > * {
+        margin-top: 0 !important;
+      }
+      body.desktop-mode .desktop-brief-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 1rem;
+        align-items: start;
+      }
+      body.desktop-mode .desktop-brief-grid > * { margin-top: 0 !important; }
+      body.desktop-mode .desktop-board-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+        gap: 1rem;
+        align-items: start;
+      }
+      body.desktop-mode .desktop-board-grid > * { margin-top: 0 !important; }
+      body.desktop-mode .desktop-profile-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+        gap: 1rem;
+        align-items: start;
+      }
+      body.desktop-mode .desktop-profile-grid > * { margin-top: 0 !important; }
+    }
   </style>
 </head>
 <body class="bg-[#09090b] text-[#f4f4f5] min-h-screen flex flex-col tabular selection:bg-[#2563eb]/35 selection:text-white">
@@ -227,8 +305,8 @@
 
   <!-- ==================== SOLID TOP HEADER (NO BLUR) ==================== -->
   <header class="sticky top-0 z-40 app-header safe-top">
-    <div class="max-w-2xl mx-auto px-3.5 pb-2.5 space-y-2">
-      <!-- Row 1: Team Identity + Year + Status + Refresh -->
+    <div class="app-container max-w-2xl mx-auto px-3.5 pb-2.5 space-y-2">
+      <!-- Row 1: Team Identity + Year + Status + Layout Mode + 60s + Refresh -->
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           <button onclick="openTeamProfile(state.config.team)" aria-label="Open Team Profile"
@@ -254,6 +332,13 @@
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btn-layout-mode" type="button" onclick="toggleLayoutMode()" title="Switch between Phone and Desktop Mode" aria-label="Switch to Desktop Mode"
+            class="h-8 px-2 btn-secondary text-[11px] flex items-center justify-center gap-1.5">
+            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+            </svg>
+            <span class="hidden sm:inline">Desktop</span>
+          </button>
           <button id="btn-autorefresh" onclick="toggleAutoRefresh()"
             class="h-8 px-2.5 btn-secondary text-[11px] flex items-center gap-1.5">
             <span id="autorefresh-dot" class="w-1.5 h-1.5 rounded-full bg-[#52525b]"></span>
@@ -268,22 +353,31 @@
         </div>
       </div>
 
-      <!-- Row 2: Active Competition Switcher -->
-      <button onclick="openCompSwitcher()"
-        class="w-full px-3 py-2 panel hover:bg-[#16171b] flex items-center justify-between gap-2 text-left transition">
-        <div class="min-w-0 flex-1">
-          <div id="header-event-name" class="text-[13px] font-semibold text-[#f4f4f5] truncate">FIRST Ontario Provincial Championship - Science Division</div>
-          <div id="header-event-meta" class="text-[11px] text-[#71717a] truncate mt-0.5">2026oncmp1 · Apr 16–19, 2026 · Niagara Falls, ON</div>
+      <!-- Row 2: Active Competition Switcher (+ Desktop Inline Navigation Tabs) -->
+      <div class="header-row2-bar">
+        <button onclick="openCompSwitcher()"
+          class="header-comp-btn w-full px-3 py-2 panel hover:bg-[#16171b] flex items-center justify-between gap-2 text-left transition">
+          <div class="min-w-0 flex-1">
+            <div id="header-event-name" class="text-[13px] font-semibold text-[#f4f4f5] truncate">FIRST Ontario Provincial Championship - Science Division</div>
+            <div id="header-event-meta" class="text-[11px] text-[#71717a] truncate mt-0.5">2026oncmp1 · Apr 16–19, 2026 · Niagara Falls, ON</div>
+          </div>
+          <svg class="w-4 h-4 text-[#71717a] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l4-4 4 4m0 6l-4 4-4-4" />
+          </svg>
+        </button>
+
+        <div id="desktop-top-nav" class="desktop-only-nav seg-track items-center gap-1 shrink-0">
+          <button type="button" onclick="switchTab('matches')" id="dnav-matches" class="h-9 px-4 text-xs seg-active">Quals</button>
+          <button type="button" onclick="switchTab('playoffs')" id="dnav-playoffs" class="h-9 px-4 text-xs seg-idle">Playoffs</button>
+          <button type="button" onclick="switchTab('teams')" id="dnav-teams" class="h-9 px-4 text-xs seg-idle">Teams</button>
+          <button type="button" onclick="switchTab('setup')" id="dnav-setup" class="h-9 px-4 text-xs seg-idle">Setup</button>
         </div>
-        <svg class="w-4 h-4 text-[#71717a] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l4-4 4 4m0 6l-4 4-4-4" />
-        </svg>
-      </button>
+      </div>
     </div>
   </header>
 
   <!-- ==================== MAIN CONTENT ==================== -->
-  <main class="flex-1 max-w-2xl w-full mx-auto px-3.5 pt-3 pb-24">
+  <main class="app-container flex-1 max-w-2xl w-full mx-auto px-3.5 pt-3 pb-24">
 
     <!-- ==================== TAB 1: QUALS ==================== -->
     <section id="tab-matches" class="space-y-3">
@@ -549,7 +643,7 @@
   </main>
 
   <!-- ==================== SOLID 4-TAB BOTTOM NAVIGATION ==================== -->
-  <nav class="fixed bottom-0 inset-x-0 z-40 app-nav safe-bottom">
+  <nav id="mobile-bottom-nav" class="fixed bottom-0 inset-x-0 z-40 app-nav safe-bottom">
     <div class="max-w-2xl mx-auto grid grid-cols-4 pt-1">
       <button onclick="switchTab('matches')" id="nav-matches" class="min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[#f4f4f5] transition">
         <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
@@ -581,7 +675,7 @@
 
   <!-- ==================== COMPETITION SWITCHER SHEET ==================== -->
   <div id="comp-switcher-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center" onclick="closeModalOnBackdrop(event, 'comp-switcher-modal')">
-    <div class="bg-[#111214] border-t sm:border border-[#262830] w-full max-w-xl max-h-[85vh] rounded-t-xl sm:rounded-xl overflow-hidden flex flex-col animate-slide-up">
+    <div id="comp-switcher-dialog" class="bg-[#111214] border-t sm:border border-[#262830] w-full max-w-xl max-h-[85vh] rounded-t-xl sm:rounded-xl overflow-hidden flex flex-col animate-slide-up">
       <div class="px-4 py-3 border-b border-[#1e2025] flex items-center justify-between bg-[#09090b]">
         <div>
           <h2 id="switcher-title" class="text-sm font-semibold text-[#f4f4f5]">Competitions</h2>
@@ -599,7 +693,7 @@
 
   <!-- ==================== MATCH BREAKDOWN SHEET ==================== -->
   <div id="match-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center" onclick="closeModalOnBackdrop(event, 'match-modal')">
-    <div class="bg-[#111214] border-t sm:border border-[#262830] w-full max-w-xl max-h-[92vh] rounded-t-xl sm:rounded-xl overflow-hidden flex flex-col animate-slide-up">
+    <div id="match-modal-dialog" class="bg-[#111214] border-t sm:border border-[#262830] w-full max-w-xl max-h-[92vh] rounded-t-xl sm:rounded-xl overflow-hidden flex flex-col animate-slide-up">
       <div class="px-4 py-3 border-b border-[#1e2025] flex items-center justify-between bg-[#09090b]">
         <div id="modal-match-header" class="flex items-center gap-2 min-w-0"></div>
         <button onclick="closeModal('match-modal')" aria-label="Close" class="w-8 h-8 btn-secondary flex items-center justify-center shrink-0">
@@ -624,7 +718,7 @@
   <!-- ==================== FULL-SCREEN TEAM PROFILE ==================== -->
   <div id="team-profile-screen" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[60] bg-[#09090b] overflow-y-auto">
     <div class="sticky top-0 z-10 app-header safe-top">
-      <div class="max-w-2xl mx-auto px-3.5 pb-2.5 flex items-center justify-between gap-2">
+      <div class="app-container max-w-2xl mx-auto px-3.5 pb-2.5 flex items-center justify-between gap-2">
         <button onclick="closeTeamProfile()" class="h-8 flex items-center gap-1 px-2.5 btn-secondary text-xs shrink-0">
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
@@ -635,7 +729,7 @@
         <button id="profile-h2h-btn" onclick="compareProfileTeam()" class="h-8 px-2.5 btn-secondary text-xs shrink-0">Compare</button>
       </div>
     </div>
-    <div id="team-profile-body" class="max-w-2xl mx-auto px-3.5 pt-3.5 pb-16 space-y-3.5 safe-bottom"></div>
+    <div id="team-profile-body" class="app-container max-w-2xl mx-auto px-3.5 pt-3.5 pb-16 space-y-3.5 safe-bottom"></div>
   </div>
 
   <script>
@@ -1152,11 +1246,13 @@
     const state = {
       config: {
         syncMode: "live",
+        layoutMode: "mobile",
         ...safeLoadJSON(STORAGE_KEYS.config, {
           team: 4907,
           year: 2026,
           activeEventKey: "2026oncmp1",
-          syncMode: "live"
+          syncMode: "live",
+          layoutMode: "mobile"
         })
       },
       tbaKey: (() => {
@@ -1196,6 +1292,7 @@
         color: "#38bdf8",
         arrowMode: true,
         showAutos: true,
+        showOppAutos: true,
         metrics: null
       },
       diagnostics: {
@@ -3568,74 +3665,80 @@
       const isRealKey = !String(safeKey).startsWith("hypo_");
 
       document.getElementById("modal-match-body").innerHTML = `
-        <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg p-3.5 space-y-2">
-          <div class="flex items-baseline justify-between gap-2">
-            <div>
-              <span class="text-lg font-bold ${modalWinCls}">${escapeHtml(modalWinLabel)}</span>
-              <span class="text-xs font-medium text-[#d4d4d8] ml-1.5">${escapeHtml(modalMarginLabel)}</span>
+        <div class="desktop-brief-grid space-y-3.5">
+          <div class="space-y-3.5">
+            <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg p-3.5 space-y-2">
+              <div class="flex items-baseline justify-between gap-2">
+                <div>
+                  <span class="text-lg font-bold ${modalWinCls}">${escapeHtml(modalWinLabel)}</span>
+                  <span class="text-xs font-medium text-[#d4d4d8] ml-1.5">${escapeHtml(modalMarginLabel)}</span>
+                </div>
+                <div class="text-xs text-[#71717a]">Proj <strong class="text-[#f4f4f5] font-semibold">${Math.round(a.our.epa)}</strong>–${Math.round(a.opp.epa)}</div>
+              </div>
+              <div class="h-1.5 w-full bg-[#1b1d22] rounded-full overflow-hidden">
+                <div class="h-full rounded-full ${modalBarCls}" style="width:${a.winPct}%"></div>
+              </div>
             </div>
-            <div class="text-xs text-[#71717a]">Proj <strong class="text-[#f4f4f5] font-semibold">${Math.round(a.our.epa)}</strong>–${Math.round(a.opp.epa)}</div>
-          </div>
-          <div class="h-1.5 w-full bg-[#1b1d22] rounded-full overflow-hidden">
-            <div class="h-full rounded-full ${modalBarCls}" style="width:${a.winPct}%"></div>
-          </div>
-        </div>
 
-        <button type="button" onclick="setMatchModalTab('board')"
-          class="w-full text-left bg-[#0d0e10] border border-[#242834] hover:border-[#38bdf8]/50 rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-2 transition">
-          <div class="min-w-0">
-            <div class="text-xs font-semibold text-[#f4f4f5] flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-[#38bdf8] shrink-0"></span>
-              <span>3-Robot Auto Plan &amp; Whiteboard</span>
+            <button type="button" onclick="setMatchModalTab('board')"
+              class="w-full text-left bg-[#0d0e10] border border-[#242834] hover:border-[#38bdf8]/50 rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-2 transition">
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-[#f4f4f5] flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-[#38bdf8] shrink-0"></span>
+                  <span>Full-Field Auto Plan &amp; Whiteboard</span>
+                </div>
+                <div class="text-[11px] mt-0.5 truncate">${boardPreviewSubtitle}</div>
+              </div>
+              <span class="px-2.5 py-1 btn-secondary text-[11px] font-semibold text-[#93c5fd] shrink-0">Open →</span>
+            </button>
+
+            <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg p-3.5 space-y-2.5">
+              <div class="flex items-center justify-between text-[11px] font-medium">
+                <span class="${leftTextCls}">${escapeHtml(leftLabel)}</span>
+                <span class="${rightTextCls}">${escapeHtml(rightLabel)}</span>
+              </div>
+              ${h2hBar("Total EPA", a.our.epa, a.opp.epa)}
+              ${h2hBar("Auto", a.our.auto, a.opp.auto)}
+              ${h2hBar("Teleop", a.our.teleop, a.opp.teleop)}
+              ${h2hBar("Endgame", a.our.endgame, a.opp.endgame)}
             </div>
-            <div class="text-[11px] mt-0.5 truncate">${boardPreviewSubtitle}</div>
+
+            <div class="space-y-2">
+              <div class="text-[10px] font-semibold uppercase tracking-wider text-[#71717a]">Tags</div>
+              <div class="flex flex-wrap gap-1.5">
+                ${MATCH_STRATEGY_TAGS.map((tag, idx) => {
+                  const on = activeTags.includes(tag);
+                  return `<button onclick="toggleMatchTagByIndex('${safeKey}', ${idx})" class="h-8 px-2.5 text-xs ${on ? "btn-secondary-active" : "btn-secondary"}">${escapeHtml(tag)}</button>`;
+                }).join("")}
+              </div>
+            </div>
           </div>
-          <span class="px-2.5 py-1 btn-secondary text-[11px] font-semibold text-[#93c5fd] shrink-0">Open →</span>
-        </button>
 
-        <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg p-3.5 space-y-2.5">
-          <div class="flex items-center justify-between text-[11px] font-medium">
-            <span class="${leftTextCls}">${escapeHtml(leftLabel)}</span>
-            <span class="${rightTextCls}">${escapeHtml(rightLabel)}</span>
+          <div class="space-y-3.5">
+            <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg overflow-hidden">
+              <div class="px-3 py-1.5 border-b border-[#1b1d22] text-[10px] font-semibold uppercase tracking-wider ${leftTextCls}">${escapeHtml(leftLabel)}</div>
+              <div class="divide-y divide-[#1b1d22]">${a.ourTeams.map((t) => renderRosterRow(t, leftIsRed)).join("")}</div>
+            </div>
+
+            <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg overflow-hidden">
+              <div class="px-3 py-1.5 border-b border-[#1b1d22] text-[10px] font-semibold uppercase tracking-wider ${rightTextCls}">${escapeHtml(rightLabel)}</div>
+              <div class="divide-y divide-[#1b1d22]">${a.oppTeams.map((t) => renderRosterRow(t, !leftIsRed)).join("")}</div>
+            </div>
+
+            <div class="space-y-2">
+              <label for="match-note-input" class="block text-[10px] font-semibold uppercase tracking-wider text-[#71717a]">Match Notes</label>
+              <textarea id="match-note-input" rows="3" placeholder="Defense assignment, auto path, endgame plan..."
+                class="w-full field p-3 text-xs">${escapeHtml(savedNote)}</textarea>
+              <button onclick="saveMatchNote('${safeKey}')" class="w-full h-9 btn-primary text-xs">Save Note</button>
+            </div>
+
+            ${isRealKey ? `
+              <div class="grid grid-cols-2 gap-2">
+                <a href="https://www.statbotics.io/match/${encodeURIComponent(safeKey)}" target="_blank" rel="noopener" class="py-2 btn-secondary text-center text-xs">Statbotics →</a>
+                <a href="https://www.thebluealliance.com/match/${encodeURIComponent(safeKey)}" target="_blank" rel="noopener" class="py-2 btn-secondary text-center text-xs">TBA →</a>
+              </div>` : ""}
           </div>
-          ${h2hBar("Total EPA", a.our.epa, a.opp.epa)}
-          ${h2hBar("Auto", a.our.auto, a.opp.auto)}
-          ${h2hBar("Teleop", a.our.teleop, a.opp.teleop)}
-          ${h2hBar("Endgame", a.our.endgame, a.opp.endgame)}
-        </div>
-
-        <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg overflow-hidden">
-          <div class="px-3 py-1.5 border-b border-[#1b1d22] text-[10px] font-semibold uppercase tracking-wider ${leftTextCls}">${escapeHtml(leftLabel)}</div>
-          <div class="divide-y divide-[#1b1d22]">${a.ourTeams.map((t) => renderRosterRow(t, leftIsRed)).join("")}</div>
-        </div>
-
-        <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg overflow-hidden">
-          <div class="px-3 py-1.5 border-b border-[#1b1d22] text-[10px] font-semibold uppercase tracking-wider ${rightTextCls}">${escapeHtml(rightLabel)}</div>
-          <div class="divide-y divide-[#1b1d22]">${a.oppTeams.map((t) => renderRosterRow(t, !leftIsRed)).join("")}</div>
-        </div>
-
-        <div class="space-y-2">
-          <div class="text-[10px] font-semibold uppercase tracking-wider text-[#71717a]">Tags</div>
-          <div class="flex flex-wrap gap-1.5">
-            ${MATCH_STRATEGY_TAGS.map((tag, idx) => {
-              const on = activeTags.includes(tag);
-              return `<button onclick="toggleMatchTagByIndex('${safeKey}', ${idx})" class="h-8 px-2.5 text-xs ${on ? "btn-secondary-active" : "btn-secondary"}">${escapeHtml(tag)}</button>`;
-            }).join("")}
-          </div>
-        </div>
-
-        <div class="space-y-2">
-          <label for="match-note-input" class="block text-[10px] font-semibold uppercase tracking-wider text-[#71717a]">Match Notes</label>
-          <textarea id="match-note-input" rows="3" placeholder="Defense assignment, auto path, endgame plan..."
-            class="w-full field p-3 text-xs">${escapeHtml(savedNote)}</textarea>
-          <button onclick="saveMatchNote('${safeKey}')" class="w-full h-9 btn-primary text-xs">Save Note</button>
-        </div>
-
-        ${isRealKey ? `
-          <div class="grid grid-cols-2 gap-2">
-            <a href="https://www.statbotics.io/match/${encodeURIComponent(safeKey)}" target="_blank" rel="noopener" class="py-2 btn-secondary text-center text-xs">Statbotics →</a>
-            <a href="https://www.thebluealliance.com/match/${encodeURIComponent(safeKey)}" target="_blank" rel="noopener" class="py-2 btn-secondary text-center text-xs">TBA →</a>
-          </div>` : ""}`;
+        </div>`;
     }
 
     // =========================================================================
@@ -3646,6 +3749,21 @@
       { hex: "#f59e0b", glow: "#d97706", soft: "rgba(245,158,11,0.14)", label: "Amber" },
       { hex: "#c084fc", glow: "#9333ea", soft: "rgba(192,132,252,0.14)", label: "Violet" }
     ];
+
+    const BOARD_OPP_RED_COLORS = [
+      { hex: "#f87171", glow: "#dc2626", soft: "rgba(248,113,113,0.14)", label: "Coral" },
+      { hex: "#fb923c", glow: "#ea580c", soft: "rgba(251,146,60,0.14)", label: "Orange" },
+      { hex: "#f472b6", glow: "#db2777", soft: "rgba(244,114,182,0.14)", label: "Rose" }
+    ];
+
+    const BOARD_OPP_BLUE_COLORS = [
+      { hex: "#60a5fa", glow: "#2563eb", soft: "rgba(96,165,250,0.14)", label: "Blue" },
+      { hex: "#2dd4bf", glow: "#0d9488", soft: "rgba(45,212,191,0.14)", label: "Teal" },
+      { hex: "#a78bfa", glow: "#7c3aed", soft: "rgba(167,139,250,0.14)", label: "Indigo" }
+    ];
+
+    // Standard FRC robot bumper footprint in meters (~35.4" x 35.4" including bumpers)
+    const ROBOT_BUMPER_SIZE_M = 0.90;
 
     const BOARD_PEN_SWATCHES = [
       { hex: "#38bdf8", title: "Robot 1 / Sky" },
@@ -3716,20 +3834,29 @@
       let board = state.matchBoards[safeKey];
       if (!board || typeof board !== "object") {
         board = {
+          v: 2,
           side: "ours",
-          view: "half",
+          view: "full",
           selected: {},
           strokes: [],
           tokens: {},
-          showTokens: false
+          showTokens: true
         };
         state.matchBoards[safeKey] = board;
+      }
+      if (!board.v || board.v < 2) {
+        board.v = 2;
+        if (!Array.isArray(board.strokes) || board.strokes.length === 0) {
+          board.view = "full";
+          board.showTokens = true;
+        }
       }
       if (!board.selected || typeof board.selected !== "object") board.selected = {};
       if (!Array.isArray(board.strokes)) board.strokes = [];
       if (!board.tokens || typeof board.tokens !== "object") board.tokens = {};
       if (board.side !== "ours" && board.side !== "opp") board.side = "ours";
-      if (board.view !== "half" && board.view !== "full") board.view = "half";
+      if (board.view !== "half" && board.view !== "full") board.view = "full";
+      if (typeof board.showTokens !== "boolean") board.showTokens = true;
 
       if (state.autoPathsDb && m) {
         const allSix = Array.from(new Set([...(m.red || []), ...(m.blue || [])].map(Number).filter(Boolean)));
@@ -3751,34 +3878,44 @@
       renderPlayoffsTab();
     }
 
-    function buildAllianceAutoEntries(m, board, leftIsRed) {
+    function buildAllianceAutoEntries(m, board, leftIsRed, overrideSide = null, mirrorField = null) {
       const db = state.autoPathsDb;
       const isV2 = Boolean(db?.v === 2);
-      const { teams } = getOrderedAllianceTeams(m, board.side, leftIsRed);
+      const targetSide = overrideSide || board.side;
+      const { teams, isRed } = getOrderedAllianceTeams(m, targetSide, leftIsRed);
+      const isOppMirror = Boolean(mirrorField);
+      const palette = isOppMirror
+        ? (isRed ? BOARD_OPP_RED_COLORS : BOARD_OPP_BLUE_COLORS)
+        : BOARD_ROBOT_COLORS;
+
+      const L = Number(mirrorField?.length || 16.541);
+      const FW = Number(mirrorField?.width || 8.069);
+      const transformPts = (pts) => !isOppMirror ? pts : pts.map((p) => (p ? [L - p[0], FW - p[1], p[2]] : null));
+      const transformBursts = (bs) => !isOppMirror ? bs : bs.map((b) => [L - b[0], FW - b[1], b[2]]);
 
       return teams.map((teamNum, slotIdx) => {
-        const color = BOARD_ROBOT_COLORS[slotIdx % BOARD_ROBOT_COLORS.length];
+        const color = palette[slotIdx % palette.length];
         const autos = getTeamSortedAutos(teamNum, m?.event_key);
         const selId = board.selected[String(teamNum)] || (autos.length ? pickDefaultAutoIdForTeam(teamNum, m) : "none");
 
         if (!autos.length || selId === "none") {
-          return { team: teamNum, slotIdx, color, autos: [], selId: "none", mode: "none", auto: null, pts: [], bursts: [], allDecoded: [] };
+          return { team: teamNum, slotIdx, color, isOpp: isOppMirror, autos: [], selId: "none", mode: "none", auto: null, pts: [], bursts: [], allDecoded: [] };
         }
         if (selId === "off") {
-          return { team: teamNum, slotIdx, color, autos, selId: "off", mode: "off", auto: null, pts: [], bursts: [], allDecoded: [] };
+          return { team: teamNum, slotIdx, color, isOpp: isOppMirror, autos, selId: "off", mode: "off", auto: null, pts: [], bursts: [], allDecoded: [] };
         }
         if (selId === "all") {
           const allDecoded = autos.slice(0, 16).map((a) => ({
             a,
-            pts: decodeAutoPoints(a),
-            bursts: decodeAutoBursts(a, isV2 || Array.isArray(a.p))
+            pts: transformPts(decodeAutoPoints(a)),
+            bursts: transformBursts(decodeAutoBursts(a, isV2 || Array.isArray(a.p)))
           }));
-          return { team: teamNum, slotIdx, color, autos, selId: "all", mode: "all", auto: null, pts: [], bursts: [], allDecoded };
+          return { team: teamNum, slotIdx, color, isOpp: isOppMirror, autos, selId: "all", mode: "all", auto: null, pts: [], bursts: [], allDecoded };
         }
         const chosen = autos.find((a) => a.id === selId) || autos[0];
-        const pts = decodeAutoPoints(chosen);
-        const bursts = decodeAutoBursts(chosen, isV2 || Array.isArray(chosen.p));
-        return { team: teamNum, slotIdx, color, autos, selId: chosen.id, mode: "single", auto: chosen, pts, bursts, allDecoded: [] };
+        const pts = transformPts(decodeAutoPoints(chosen));
+        const bursts = transformBursts(decodeAutoBursts(chosen, isV2 || Array.isArray(chosen.p)));
+        return { team: teamNum, slotIdx, color, isOpp: isOppMirror, autos, selId: chosen.id, mode: "single", auto: chosen, pts, bursts, allDecoded: [] };
       });
     }
 
@@ -3977,14 +4114,15 @@
       };
     }
 
-    function optimizeAllianceMaxFuel() {
+    function optimizeAllianceMaxFuel(targetSideOverride = null) {
       const m = state.matchModal.match;
       const safeKey = state.matchModal.safeKey;
       const db = state.autoPathsDb;
       if (!m || !safeKey || !db) return;
 
       const board = getMatchBoardState(safeKey, m, state.matchModal.leftIsRed);
-      const { teams } = getOrderedAllianceTeams(m, board.side, state.matchModal.leftIsRed);
+      const solveSide = targetSideOverride || board.side;
+      const { teams } = getOrderedAllianceTeams(m, solveSide, state.matchModal.leftIsRed);
       const prefEv = sanitizeKey(m.event_key || state.config.activeEventKey || "").toLowerCase();
 
       // Build up to 10 high-fuel, reliable candidates per robot across all available start lanes
@@ -4082,24 +4220,29 @@
       }
 
       if (!bestCombo) return;
-      state.matchModal.showAutos = true;
+      if (solveSide === board.side) state.matchModal.showAutos = true;
+      else state.matchModal.showOppAutos = true;
       bestCombo.forEach((c) => {
-        if (c.team && c.id) board.selected[String(c.team)] = c.id;
+        if (c.team && c.id) {
+          board.selected[String(c.team)] = c.id;
+          // Clear stale auto-seeded position only if user hasn't dragged; keep dragged positions untouched
+        }
       });
       saveMatchBoardState(safeKey);
       renderMatchBoardBody();
 
+      const sidePrefix = solveSide === board.side ? "Max Fuel" : "Opp Max Fuel";
       const splitTxt = bestCombo
         .filter((c) => c.team && c.mode === "single")
         .map((c) => `${c.team}: ${c.fuel}`)
         .join(" · ");
 
       if (bestMeta.high === 0 && bestMeta.warn === 0) {
-        showToast(`Max Fuel: ${bestMeta.fuel} fuel · 0 collisions (${splitTxt})`, "success");
+        showToast(`${sidePrefix}: ${bestMeta.fuel} fuel · 0 collisions (${splitTxt})`, "success");
       } else if (bestMeta.high === 0) {
-        showToast(`Max Fuel: ${bestMeta.fuel} fuel · clear starts (${splitTxt})`, "success");
+        showToast(`${sidePrefix}: ${bestMeta.fuel} fuel · clear starts (${splitTxt})`, "success");
       } else {
-        showToast(`Best available: ${bestMeta.fuel} fuel (${splitTxt})`, "info");
+        showToast(`${sidePrefix}: ${bestMeta.fuel} fuel (${splitTxt})`, "info");
       }
     }
 
@@ -4142,11 +4285,12 @@
       return { L, FW, viewMinX, viewMaxX, W, H, padX, padY, s, m2px, px2m };
     }
 
-    function getBoardTokenModels(m, board, entries, metrics, leftIsRed) {
+    function getBoardTokenModels(m, board, entries, oppEntries, metrics, leftIsRed) {
       const activeSide = getOrderedAllianceTeams(m, board.side, leftIsRed);
       const oppSide = getOrderedAllianceTeams(m, board.side === "ours" ? "opp" : "ours", leftIsRed);
       const L = metrics.L;
       const FW = metrics.FW;
+      const halfBot = ROBOT_BUMPER_SIZE_M / 2 + 0.05;
 
       const defaultYs = [1.55, FW / 2, FW - 1.55];
       const list = [];
@@ -4154,7 +4298,7 @@
       activeSide.teams.forEach((num, idx) => {
         const key = String(num);
         const saved = board.tokens?.[key];
-        let x = L - 2.15;
+        let x = L - 3.55;
         let y = defaultYs[idx % 3];
         if (Array.isArray(saved) && saved.length === 2) {
           x = saved[0];
@@ -4163,8 +4307,8 @@
           const entry = entries.find((e) => e.team === num);
           const firstPt = entry?.mode === "single" ? entry.pts.find((p) => Array.isArray(p)) : null;
           if (firstPt) {
-            x = Math.max(0.6, Math.min(L - 0.6, firstPt[0]));
-            y = Math.max(0.6, Math.min(FW - 0.6, firstPt[1]));
+            x = Math.max(halfBot, Math.min(L - halfBot, firstPt[0]));
+            y = Math.max(halfBot, Math.min(FW - halfBot, firstPt[1]));
           }
         }
         list.push({
@@ -4178,17 +4322,29 @@
       });
 
       if (board.view === "full") {
+        const oppPalette = oppSide.isRed ? BOARD_OPP_RED_COLORS : BOARD_OPP_BLUE_COLORS;
         oppSide.teams.forEach((num, idx) => {
           const key = String(num);
           const saved = board.tokens?.[key];
-          const x = Array.isArray(saved) && saved.length === 2 ? saved[0] : 2.15;
-          const y = Array.isArray(saved) && saved.length === 2 ? saved[1] : defaultYs[idx % 3];
+          let x = 3.55;
+          let y = defaultYs[idx % 3];
+          if (Array.isArray(saved) && saved.length === 2) {
+            x = saved[0];
+            y = saved[1];
+          } else {
+            const oEntry = (oppEntries || []).find((e) => e.team === num);
+            const firstPt = oEntry?.mode === "single" ? oEntry.pts.find((p) => Array.isArray(p)) : null;
+            if (firstPt) {
+              x = Math.max(halfBot, Math.min(L - halfBot, firstPt[0]));
+              y = Math.max(halfBot, Math.min(FW - halfBot, firstPt[1]));
+            }
+          }
           list.push({
             team: num,
             x,
             y,
             isRed: oppSide.isRed,
-            ringColor: oppSide.isRed ? "#fca5a5" : "#93c5fd",
+            ringColor: oppPalette[idx % oppPalette.length].hex,
             isPrimary: false
           });
         });
@@ -4233,8 +4389,8 @@
       return out;
     }
 
-    function buildMatchBoardSvg(field, m, board, entries, collisions, metrics, leftIsRed) {
-      const { L, FW, viewMinX, viewMaxX, W, H, m2px } = metrics;
+    function buildMatchBoardSvg(field, m, board, entries, oppEntries, collisions, metrics, leftIsRed) {
+      const { L, FW, viewMinX, viewMaxX, W, H, s, m2px } = metrics;
       const zb = field?.zone_bounds || {};
       const ownX0 = zb.red_alliance_zone ? zb.red_alliance_zone[0] : 12.5126;
       const oppX1 = zb.blue_alliance_zone ? zb.blue_alliance_zone[1] : 4.0284;
@@ -4317,10 +4473,13 @@
       fieldSvg += `<text x="${lblMidX.toFixed(1)}" y="${lblTopY.toFixed(1)}" text-anchor="middle" fill="#52525b" font-size="${board.view === "full" ? 8 : 9}" font-weight="600" letter-spacing="0.05em">MIDFIELD</text>`;
       if (board.view === "full") {
         const [oppHubX, oppHubY] = m2px(4.62, FW / 2 + 0.14);
+        const [oppLblX] = m2px(0.45, 0.58);
         fieldSvg += `<text x="${oppHubX.toFixed(1)}" y="${oppHubY.toFixed(1)}" text-anchor="middle" fill="#94a3b8" font-size="8" font-weight="700" letter-spacing="0.04em">OPP HUB</text>`;
+        fieldSvg += `<text x="${oppLblX.toFixed(1)}" y="${lblTopY.toFixed(1)}" text-anchor="end" fill="#52525b" font-size="7.5" font-weight="600" letter-spacing="0.04em">OUTPOST</text>`;
+        fieldSvg += `<text x="${oppLblX.toFixed(1)}" y="${lblBotY.toFixed(1)}" text-anchor="end" fill="#52525b" font-size="7.5" font-weight="600" letter-spacing="0.04em">DEPOT</text>`;
       }
 
-      // 3-Robot Auto Paths Layer
+      // Auto Paths Layer (Active Alliance + Mirrored Opponents on Full Field)
       let glowSvg = "";
       let pathsSvg = "";
       let burstsSvg = "";
@@ -4338,11 +4497,13 @@
 
       const isFull = board.view === "full";
       const showTokensNow = Boolean(board.showTokens || state.matchModal.tool === "tokens");
-      const pathStrokeW = isFull ? 2.6 : 3.2;
-      const glowStrokeW = isFull ? 6.5 : 8.0;
 
-      if (state.matchModal.showAutos) {
-        entries.forEach((entry) => {
+      const drawEntryList = (list, isOppSide) => {
+        const baseStrokeW = isOppSide ? (isFull ? 2.1 : 2.5) : (isFull ? 2.5 : 3.2);
+        const baseGlowW = isOppSide ? (isFull ? 5.0 : 6.0) : (isFull ? 6.2 : 8.0);
+        const baseOpacity = isOppSide ? 0.80 : 0.96;
+
+        (list || []).forEach((entry) => {
           const colHex = entry.color.hex;
           const glowHex = entry.color.glow;
 
@@ -4355,7 +4516,7 @@
                     const [p1, p2] = m2px(x, y);
                     return `${p1.toFixed(1)},${p2.toFixed(1)}`;
                   }).join(" ");
-                  pathsSvg += `<polyline points="${coords}" fill="none" stroke="${colHex}" stroke-width="${isFull ? 1.5 : 1.9}" stroke-linecap="round" stroke-linejoin="round" opacity="0.28" />`;
+                  pathsSvg += `<polyline points="${coords}" fill="none" stroke="${colHex}" stroke-width="${isFull ? 1.4 : 1.9}" stroke-linecap="round" stroke-linejoin="round" opacity="${isOppSide ? "0.22" : "0.28"}" />`;
                 }
                 run = [];
               };
@@ -4379,9 +4540,9 @@
                 return `${p1.toFixed(1)},${p2.toFixed(1)}`;
               }).join(" ");
               if (curDet) {
-                glowSvg += `<polyline points="${coords}" fill="none" stroke="${glowHex}" stroke-width="${glowStrokeW}" stroke-linecap="round" stroke-linejoin="round" opacity="0.2" />`;
+                glowSvg += `<polyline points="${coords}" fill="none" stroke="${glowHex}" stroke-width="${baseGlowW}" stroke-linecap="round" stroke-linejoin="round" opacity="${isOppSide ? "0.14" : "0.2"}" />`;
               }
-              pathsSvg += `<polyline points="${coords}" fill="none" stroke="${colHex}" stroke-width="${curDet ? pathStrokeW : 1.9}" stroke-linecap="round" stroke-linejoin="round" opacity="${curDet ? "0.96" : "0.45"}" ${!curDet ? 'stroke-dasharray="4 4.5"' : ""} />`;
+              pathsSvg += `<polyline points="${coords}" fill="none" stroke="${colHex}" stroke-width="${curDet ? baseStrokeW : 1.7}" stroke-linecap="round" stroke-linejoin="round" opacity="${curDet ? baseOpacity : 0.38}" ${!curDet ? 'stroke-dasharray="4 4.5"' : ""} />`;
             }
             curRun = [];
           };
@@ -4405,17 +4566,17 @@
             if (prevPt) {
               const dl = Math.hypot(x - prevPt[0], y - prevPt[1]);
               accDist += dl;
-              if (accDist >= 2.4 && dl >= 0.05) {
+              if (accDist >= (isOppSide ? 2.8 : 2.4) && dl >= 0.05) {
                 accDist = 0;
                 const [p1x, p1y] = m2px(prevPt[0], prevPt[1]);
                 const [p2x, p2y] = m2px(x, y);
                 const ang = Math.atan2(p2y - p1y, p2x - p1x);
                 const mx = (p1x + p2x) / 2, my = (p1y + p2y) / 2;
-                const sz = isFull ? 4.8 : 5.6;
+                const sz = isFull ? (isOppSide ? 4.0 : 4.6) : 5.6;
                 const tipX = mx + sz * Math.cos(ang), tipY = my + sz * Math.sin(ang);
                 const lX = mx + sz * Math.cos(ang + 2.45), lY = my + sz * Math.sin(ang + 2.45);
                 const rX = mx + sz * Math.cos(ang - 2.45), rY = my + sz * Math.sin(ang - 2.45);
-                pathsSvg += `<polyline points="${lX.toFixed(1)},${lY.toFixed(1)} ${tipX.toFixed(1)},${tipY.toFixed(1)} ${rX.toFixed(1)},${rY.toFixed(1)}" fill="none" stroke="#ffffff" stroke-width="${isFull ? 1.7 : 2}" stroke-linecap="round" stroke-linejoin="round" opacity="${d ? "0.9" : "0.45"}" />`;
+                pathsSvg += `<polyline points="${lX.toFixed(1)},${lY.toFixed(1)} ${tipX.toFixed(1)},${tipY.toFixed(1)} ${rX.toFixed(1)},${rY.toFixed(1)}" fill="none" stroke="#ffffff" stroke-width="${isFull ? 1.5 : 2}" stroke-linecap="round" stroke-linejoin="round" opacity="${d ? (isOppSide ? "0.75" : "0.9") : "0.4"}" />`;
               }
             }
             prevPt = pt;
@@ -4427,34 +4588,41 @@
             const [bxp, byp] = m2px(b[0], b[1]);
             const isPass = Boolean(b[2]);
             if (isPass) {
-              const poly = makeFourStar(bxp, byp, isFull ? 5.6 : 7.2, isFull ? 1.8 : 2.3);
-              burstsSvg += `<polygon points="${poly}" fill="#93c5fd" stroke="#0b0c0f" stroke-width="0.9" stroke-linejoin="round" opacity="0.92" />`;
+              const poly = makeFourStar(bxp, byp, isFull ? 5.0 : 7.2, isFull ? 1.6 : 2.3);
+              burstsSvg += `<polygon points="${poly}" fill="#93c5fd" stroke="#0b0c0f" stroke-width="0.9" stroke-linejoin="round" opacity="${isOppSide ? "0.75" : "0.92"}" />`;
             } else {
-              burstsSvg += `<circle cx="${bxp.toFixed(1)}" cy="${byp.toFixed(1)}" r="${isFull ? 6.8 : 9.0}" fill="#f59e0b" opacity="0.16" />`;
-              const poly = makeFourStar(bxp, byp, isFull ? 6.4 : 8.0, isFull ? 2.1 : 2.6);
-              burstsSvg += `<polygon points="${poly}" fill="#facc15" stroke="#0b0c0f" stroke-width="1" stroke-linejoin="round" opacity="0.98" />`;
+              burstsSvg += `<circle cx="${bxp.toFixed(1)}" cy="${byp.toFixed(1)}" r="${isFull ? 6.0 : 9.0}" fill="#f59e0b" opacity="${isOppSide ? "0.12" : "0.16"}" />`;
+              const poly = makeFourStar(bxp, byp, isFull ? 5.6 : 8.0, isFull ? 1.8 : 2.6);
+              burstsSvg += `<polygon points="${poly}" fill="#facc15" stroke="#0b0c0f" stroke-width="0.95" stroke-linejoin="round" opacity="${isOppSide ? "0.84" : "0.98"}" />`;
             }
           });
 
-          // Colored Start pill with Team Number (or clean colored dot when draggable bumper tokens are visible to avoid duplicate numbers)
+          // Colored Start marker (clean dot when square bumpers are visible; numbered pill when bumpers are hidden)
           if (firstPt) {
             const [sx, sy] = m2px(firstPt[0], firstPt[1]);
             if (showTokensNow) {
-              markersSvg += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${isFull ? 4.5 : 5.5}" fill="${colHex}" stroke="#09090b" stroke-width="1.5" />`;
+              markersSvg += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${isFull ? 3.8 : 5.2}" fill="${colHex}" stroke="#09090b" stroke-width="1.3" />`;
             } else {
-              const pillW = isFull ? 32 : 38;
-              const pillH = isFull ? 15 : 18;
-              markersSvg += `<rect x="${(sx - pillW / 2).toFixed(1)}" y="${(sy - pillH / 2).toFixed(1)}" width="${pillW}" height="${pillH}" rx="${(pillH / 2).toFixed(1)}" fill="${colHex}" stroke="#09090b" stroke-width="1.6" />`;
-              markersSvg += `<text x="${sx.toFixed(1)}" y="${(sy + (isFull ? 3 : 3.5)).toFixed(1)}" text-anchor="middle" fill="#09090b" font-size="${isFull ? 8.2 : 9.5}" font-weight="800">${escapeHtml(entry.team)}</text>`;
+              const pillW = isFull ? 30 : 38;
+              const pillH = isFull ? 14 : 18;
+              markersSvg += `<rect x="${(sx - pillW / 2).toFixed(1)}" y="${(sy - pillH / 2).toFixed(1)}" width="${pillW}" height="${pillH}" rx="${(pillH / 2).toFixed(1)}" fill="${colHex}" stroke="#09090b" stroke-width="1.5" opacity="${isOppSide ? "0.9" : "1"}" />`;
+              markersSvg += `<text x="${sx.toFixed(1)}" y="${(sy + (isFull ? 2.8 : 3.5)).toFixed(1)}" text-anchor="middle" fill="#09090b" font-size="${isFull ? 7.8 : 9.5}" font-weight="800">${escapeHtml(entry.team)}</text>`;
             }
           }
 
           // Clean End dot in robot's color
           if (lastPt) {
             const [ex, ey] = m2px(lastPt[0], lastPt[1]);
-            markersSvg += `<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="${isFull ? 4.2 : 5.2}" fill="#ffffff" stroke="${colHex}" stroke-width="2.2" />`;
+            markersSvg += `<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="${isFull ? 3.6 : 5.0}" fill="#ffffff" stroke="${colHex}" stroke-width="2" opacity="${isOppSide ? "0.85" : "1"}" />`;
           }
         });
+      };
+
+      if (state.matchModal.showAutos) {
+        drawEntryList(entries, false);
+      }
+      if (isFull && state.matchModal.showOppAutos) {
+        drawEntryList(oppEntries, true);
       }
 
       // Collision Hotspot Overlay
@@ -4463,13 +4631,13 @@
         collisions.hotspots.forEach((h) => {
           const [cx, cy] = m2px(h.x, h.y);
           if (h.severity === "high") {
-            collisionSvg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isFull ? 13 : 16}" fill="rgba(239,68,68,0.18)" stroke="#ef4444" stroke-width="1.4" class="collision-pulse" />`;
-            collisionSvg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isFull ? 7.5 : 9}" fill="#ef4444" stroke="#09090b" stroke-width="1.6" />`;
-            collisionSvg += `<text x="${cx.toFixed(1)}" y="${(cy + (isFull ? 2.8 : 3.3)).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-size="${isFull ? 8.5 : 10}" font-weight="800">✕</text>`;
+            collisionSvg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isFull ? 12 : 16}" fill="rgba(239,68,68,0.18)" stroke="#ef4444" stroke-width="1.4" class="collision-pulse" />`;
+            collisionSvg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isFull ? 7 : 9}" fill="#ef4444" stroke="#09090b" stroke-width="1.6" />`;
+            collisionSvg += `<text x="${cx.toFixed(1)}" y="${(cy + (isFull ? 2.6 : 3.3)).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-size="${isFull ? 8 : 10}" font-weight="800">✕</text>`;
           } else {
-            collisionSvg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isFull ? 11 : 13.5}" fill="rgba(245,158,11,0.14)" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="3 2.5" />`;
-            collisionSvg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isFull ? 6.5 : 7.8}" fill="#f59e0b" stroke="#09090b" stroke-width="1.4" />`;
-            collisionSvg += `<text x="${cx.toFixed(1)}" y="${(cy + (isFull ? 2.6 : 3.1)).toFixed(1)}" text-anchor="middle" fill="#09090b" font-size="${isFull ? 8.5 : 10}" font-weight="800">!</text>`;
+            collisionSvg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isFull ? 10 : 13.5}" fill="rgba(245,158,11,0.14)" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="3 2.5" />`;
+            collisionSvg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isFull ? 6 : 7.8}" fill="#f59e0b" stroke="#09090b" stroke-width="1.4" />`;
+            collisionSvg += `<text x="${cx.toFixed(1)}" y="${(cy + (isFull ? 2.4 : 3.1)).toFixed(1)}" text-anchor="middle" fill="#09090b" font-size="${isFull ? 8 : 10}" font-weight="800">!</text>`;
           }
         });
       }
@@ -4477,20 +4645,28 @@
       // Saved Whiteboard Strokes Layer
       const strokesSvg = (board.strokes || []).map((st) => buildStrokeSvgMarkup(st, metrics)).join("");
 
-      // Draggable Robot Bumper Tokens Layer (shown when showTokens is ON or tool === 'tokens')
+      // Draggable True-to-Scale Square FRC Robot Bumpers (0.90m x 0.90m ≈ 35.4" x 35.4")
       let tokensSvg = "";
       if (showTokensNow) {
-        const tokens = getBoardTokenModels(m, board, entries, metrics, leftIsRed);
-        const tw = isFull ? 34 : 42;
-        const th = isFull ? 19 : 23;
+        const tokens = getBoardTokenModels(m, board, entries, oppEntries, metrics, leftIsRed);
+        const sidePx = Math.max(22, ROBOT_BUMPER_SIZE_M * s);
+        const half = sidePx / 2;
+        const bumperStroke = Math.max(3.2, sidePx * 0.14);
+        const innerSide = Math.max(12, sidePx - bumperStroke);
+        const innerHalf = innerSide / 2;
+        const outerRx = Math.max(3.5, sidePx * 0.15);
+
         tokens.forEach((tk) => {
           const [tx, ty] = m2px(tk.x, tk.y);
-          const fill = tk.isRed ? "#dc2626" : "#2563eb";
+          const bumperColor = tk.isRed ? "#dc2626" : "#2563eb";
+          const digits = String(tk.team).length;
+          const baseFont = isFull ? (digits >= 5 ? 6.8 : 8.2) : (digits >= 5 ? 9.4 : 11.2);
           tokensSvg += `
             <g data-token-team="${tk.team}" transform="translate(${tx.toFixed(1)}, ${ty.toFixed(1)})">
-              <rect x="${(-tw / 2 - 2).toFixed(1)}" y="${(-th / 2 - 2).toFixed(1)}" width="${tw + 4}" height="${th + 4}" rx="6" fill="none" stroke="${tk.ringColor}" stroke-width="1.6" opacity="${tk.isPrimary ? "0.95" : "0.5"}" />
-              <rect x="${(-tw / 2).toFixed(1)}" y="${(-th / 2).toFixed(1)}" width="${tw}" height="${th}" rx="4.5" fill="${fill}" stroke="#09090b" stroke-width="1.6" />
-              <text x="0" y="${isFull ? 3.2 : 3.8}" text-anchor="middle" fill="#ffffff" font-size="${isFull ? 9 : 10.8}" font-weight="800">${escapeHtml(tk.team)}</text>
+              <rect x="${(-half - 2).toFixed(1)}" y="${(-half - 2).toFixed(1)}" width="${(sidePx + 4).toFixed(1)}" height="${(sidePx + 4).toFixed(1)}" rx="${(outerRx + 1.5).toFixed(1)}" fill="none" stroke="${tk.ringColor}" stroke-width="1.4" opacity="${tk.isPrimary ? "0.95" : "0.75"}" />
+              <rect x="${(-half).toFixed(1)}" y="${(-half).toFixed(1)}" width="${sidePx.toFixed(1)}" height="${sidePx.toFixed(1)}" rx="${outerRx.toFixed(1)}" fill="${bumperColor}" stroke="#09090b" stroke-width="1.2" />
+              <rect x="${(-innerHalf).toFixed(1)}" y="${(-innerHalf).toFixed(1)}" width="${innerSide.toFixed(1)}" height="${innerSide.toFixed(1)}" rx="${Math.max(2, outerRx - 1.5).toFixed(1)}" fill="#111318" opacity="0.88" />
+              <text x="0" y="${(baseFont * 0.36).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-size="${baseFont.toFixed(1)}" font-weight="800" letter-spacing="-0.02em">${escapeHtml(tk.team)}</text>
             </g>`;
         });
       }
@@ -4554,6 +4730,11 @@
 
     function toggleMatchBoardAutos() {
       state.matchModal.showAutos = !state.matchModal.showAutos;
+      renderMatchBoardBody();
+    }
+
+    function toggleMatchBoardOppAutos() {
+      state.matchModal.showOppAutos = !state.matchModal.showOppAutos;
       renderMatchBoardBody();
     }
 
@@ -4769,7 +4950,11 @@
 
         if (tool === "tokens") {
           const entries = buildAllianceAutoEntries(m, board, state.matchModal.leftIsRed);
-          const tokens = getBoardTokenModels(m, board, entries, metrics, state.matchModal.leftIsRed);
+          const oppSideKey = board.side === "ours" ? "opp" : "ours";
+          const oppEntries = board.view === "full" && state.autoPathsDb
+            ? buildAllianceAutoEntries(m, board, state.matchModal.leftIsRed, oppSideKey, state.autoPathsDb.field || { length: metrics.L, width: metrics.FW })
+            : [];
+          const tokens = getBoardTokenModels(m, board, entries, oppEntries, metrics, state.matchModal.leftIsRed);
           let best = null;
           let bestD = 1.15;
           tokens.forEach((tk) => {
@@ -4883,7 +5068,11 @@
       const field = db?.field || fallbackField;
       const evNames = db?.evNames || {};
       const board = getMatchBoardState(safeKey, m, leftIsRed);
+      const oppSideKey = board.side === "ours" ? "opp" : "ours";
       const entries = db ? buildAllianceAutoEntries(m, board, leftIsRed) : [];
+      const oppEntries = db && board.view === "full"
+        ? buildAllianceAutoEntries(m, board, leftIsRed, oppSideKey, field)
+        : [];
       const collisions = analyzeAutoCollisions(entries);
       const metrics = getMatchBoardMetrics(field, board.view, entries);
       state.matchModal.metrics = metrics;
@@ -4955,9 +5144,9 @@
           </div>`;
       }
 
-      // Per-Robot Auto Selector Rows
+      // Per-Robot Auto Selector Rows Helper (works for BOTH active left alliance & mirrored right opponents)
       const prefEv = sanitizeKey(m.event_key || state.config.activeEventKey || "").toLowerCase();
-      const robotsListHtml = entries.map((e) => {
+      const renderRobotsSelectorRows = (list) => list.map((e) => {
         const tInfo = getTeamInfo(e.team);
         const isMe = e.team === state.config.team;
         if (!e.autos.length) {
@@ -5007,98 +5196,122 @@
           </div>`;
       }).join("");
 
+      const robotsListHtml = renderRobotsSelectorRows(entries);
+      const oppRobotsListHtml = oppEntries.length ? renderRobotsSelectorRows(oppEntries) : "";
+      const oppTotalFuel = oppEntries.reduce((sum, e) => sum + (e.mode === "single" && e.auto?.f != null ? Number(e.auto.f) : 0), 0);
+      const oppHasAnyTrackedAutos = oppEntries.some((e) => e.autos.length > 0);
+      const activeAllianceHeader = board.side === "ours" ? ourSideLabel : oppSideLabel;
+      const rightAllianceHeader = board.side === "ours" ? oppSideLabel : ourSideLabel;
+
       const activeHint = tool === "draw"
         ? "Draw on field · Auto-saved"
         : tool === "tokens"
-          ? "Drag bumpers on field"
+          ? "Drag 0.9m robot bumpers"
           : tool === "erase"
             ? "Tap or drag line to erase"
-            : (board.view === "half" ? "Own half · Zoomed" : "Full field · All 6 robots");
+            : (board.view === "half" ? "Own half · Zoomed" : "Full field · Both alliances");
 
       body.innerHTML = `
-        <!-- Row 1: Alliance Side + Field Zoom -->
-        <div class="flex items-center justify-between gap-2">
-          <div class="seg-track flex items-center shrink-0">
-            <button type="button" onclick="setMatchBoardSide('ours')" class="h-7 px-2.5 text-[11px] flex items-center gap-1.5 ${board.side === "ours" ? "seg-active" : "seg-idle"}">
-              <span class="w-1.5 h-1.5 rounded-full ${ourDot}"></span>
-              <span>${escapeHtml(ourSideLabel)}</span>
-            </button>
-            <button type="button" onclick="setMatchBoardSide('opp')" class="h-7 px-2.5 text-[11px] flex items-center gap-1.5 ${board.side === "opp" ? "seg-active" : "seg-idle"}">
-              <span class="w-1.5 h-1.5 rounded-full ${oppDot}"></span>
-              <span>${escapeHtml(oppSideLabel)}</span>
-            </button>
+        <div class="desktop-board-grid space-y-3">
+          <!-- LEFT COLUMN (Field, Status, Toolbar) -->
+          <div class="space-y-3 min-w-0">
+            <!-- Row 1: Alliance Side + Field Zoom -->
+            <div class="flex items-center justify-between gap-2">
+              <div class="seg-track flex items-center shrink-0">
+                <button type="button" onclick="setMatchBoardSide('ours')" class="h-7 px-2.5 text-[11px] flex items-center gap-1.5 ${board.side === "ours" ? "seg-active" : "seg-idle"}">
+                  <span class="w-1.5 h-1.5 rounded-full ${ourDot}"></span>
+                  <span>${escapeHtml(ourSideLabel)}</span>
+                </button>
+                <button type="button" onclick="setMatchBoardSide('opp')" class="h-7 px-2.5 text-[11px] flex items-center gap-1.5 ${board.side === "opp" ? "seg-active" : "seg-idle"}">
+                  <span class="w-1.5 h-1.5 rounded-full ${oppDot}"></span>
+                  <span>${escapeHtml(oppSideLabel)}</span>
+                </button>
+              </div>
+
+              <div class="seg-track flex items-center shrink-0">
+                <button type="button" onclick="setMatchBoardView('full')" class="h-7 px-2 text-[11px] ${board.view === "full" ? "seg-active" : "seg-idle"}">Full Field</button>
+                <button type="button" onclick="setMatchBoardView('half')" class="h-7 px-2 text-[11px] ${board.view === "half" ? "seg-active" : "seg-idle"}">Own Half</button>
+              </div>
+            </div>
+
+            <!-- Row 2: Live Collision Status + Max Fuel Solver -->
+            ${statusBannerHtml}
+
+            <!-- Row 3: Interactive Field Canvas -->
+            <div class="space-y-1.5">
+              <div class="board-stage ${isInteractive ? "board-stage-interactive" : ""} ${cursorCls} w-full bg-[#0b0c0f] border border-[#1e2025] rounded-lg p-1 transition">
+                ${buildMatchBoardSvg(field, m, board, entries, oppEntries, collisions, metrics, leftIsRed)}
+              </div>
+              <div class="flex items-center justify-between gap-2 text-[10px] text-[#71717a] px-0.5">
+                <div class="flex items-center gap-2.5">
+                  <span class="flex items-center gap-1"><span class="text-[#facc15] text-[11px] leading-none">✦</span>Score</span>
+                  <span class="flex items-center gap-1"><span class="text-[#93c5fd] text-[11px] leading-none">✦</span>Pass</span>
+                  <span class="flex items-center gap-1"><span class="text-[#ef4444] font-bold">✕</span>Overlap</span>
+                </div>
+                <span class="text-[10px] ${isInteractive ? "text-[#93c5fd] font-medium" : "text-[#52525b]"} truncate">${escapeHtml(activeHint)}</span>
+              </div>
+            </div>
+
+            <!-- Row 4: Whiteboard Toolbar -->
+            <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg p-2 space-y-2">
+              <div class="flex items-center justify-between gap-1">
+                <div class="seg-track flex items-center min-w-0">
+                  <button type="button" onclick="setMatchBoardTool('view')" class="h-7 px-1.5 text-[10.5px] ${tool === "view" ? "seg-active" : "seg-idle"}">View</button>
+                  <button type="button" onclick="setMatchBoardTool('draw')" class="h-7 px-1.5 text-[10.5px] ${tool === "draw" ? "seg-active" : "seg-idle"}">Draw</button>
+                  <button type="button" onclick="setMatchBoardTool('tokens')" class="h-7 px-1.5 text-[10.5px] ${tool === "tokens" ? "seg-active" : "seg-idle"}">Robots</button>
+                  <button type="button" onclick="setMatchBoardTool('erase')" class="h-7 px-1.5 text-[10.5px] ${tool === "erase" ? "seg-active" : "seg-idle"}">Erase</button>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" onclick="undoMatchBoardStroke()" ${strokeCount === 0 ? "disabled" : ""} title="Undo last stroke"
+                    class="h-7 px-1.5 btn-secondary text-[10.5px] ${strokeCount === 0 ? "opacity-40 cursor-not-allowed" : ""}">Undo</button>
+                  <button type="button" onclick="clearMatchBoardDrawings()" title="Clear drawings & reset robots"
+                    class="h-7 px-1.5 btn-secondary text-[10.5px]">Clear</button>
+                  <button type="button" onclick="exportMatchBoardPng()" title="Save or share PNG snapshot"
+                    class="h-7 px-1.5 btn-secondary text-[10.5px] text-[#93c5fd]">PNG</button>
+                </div>
+              </div>
+
+              <!-- Compact Draw / Layer Controls -->
+              <div class="flex items-center justify-between gap-1.5 pt-0.5">
+                <div class="flex items-center gap-1.5 shrink-0">
+                  ${BOARD_PEN_SWATCHES.map((sw) => {
+                    const active = state.matchModal.color === sw.hex;
+                    return `<button type="button" onclick="setMatchBoardColor('${sw.hex}')" title="${escapeHtml(sw.title)}" aria-label="${escapeHtml(sw.title)}"
+                      class="w-4 h-4 sm:w-5 sm:h-5 rounded-full transition ${active ? "ring-2 ring-white ring-offset-2 ring-offset-[#0d0e10] scale-105" : "opacity-75 hover:opacity-100"}"
+                      style="background:${sw.hex}"></button>`;
+                  }).join("")}
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" onclick="toggleMatchBoardArrow()" class="h-6 px-1.5 rounded-md text-[10px] border transition ${state.matchModal.arrowMode ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Arrow →</button>
+                  <button type="button" onclick="toggleMatchBoardAutos()" class="h-6 px-1.5 rounded-md text-[10px] border transition ${state.matchModal.showAutos ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Autos</button>
+                  ${board.view === "full" ? `<button type="button" onclick="toggleMatchBoardOppAutos()" class="h-6 px-1.5 rounded-md text-[10px] border transition ${state.matchModal.showOppAutos ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Opp</button>` : ""}
+                  <button type="button" onclick="toggleMatchBoardTokensVis()" class="h-6 px-1.5 rounded-md text-[10px] border transition ${board.showTokens ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Bumpers</button>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div class="seg-track flex items-center shrink-0">
-            <button type="button" onclick="setMatchBoardView('half')" class="h-7 px-2 text-[11px] ${board.view === "half" ? "seg-active" : "seg-idle"}">Own Half</button>
-            <button type="button" onclick="setMatchBoardView('full')" class="h-7 px-2 text-[11px] ${board.view === "full" ? "seg-active" : "seg-idle"}">Full Field</button>
-          </div>
-        </div>
+          <!-- RIGHT COLUMN (All 6 Robot Auto Pickers on Desktop, stacked below on Phone) -->
+          ${db ? `
+            <div class="space-y-3 min-w-0">
+              <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg overflow-hidden">
+                <div class="px-3 py-1.5 border-b border-[#1b1d22] flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[#a1a1aa]">
+                  <span>${escapeHtml(activeAllianceHeader)} · Left (${totalCombinedFuel} fuel)</span>
+                  <span class="normal-case font-normal text-[#52525b]">Tap # for profile</span>
+                </div>
+                <div class="divide-y divide-[#1b1d22]">${robotsListHtml}</div>
+              </div>
 
-        <!-- Row 2: Live Collision Status -->
-        ${statusBannerHtml}
-
-        <!-- Row 3: Interactive Field Canvas -->
-        <div class="space-y-1.5">
-          <div class="board-stage ${isInteractive ? "board-stage-interactive" : ""} ${cursorCls} w-full bg-[#0b0c0f] border border-[#1e2025] rounded-lg p-1 transition">
-            ${buildMatchBoardSvg(field, m, board, entries, collisions, metrics, leftIsRed)}
-          </div>
-          <div class="flex items-center justify-between gap-2 text-[10px] text-[#71717a] px-0.5">
-            <div class="flex items-center gap-2.5">
-              <span class="flex items-center gap-1"><span class="text-[#facc15] text-[11px] leading-none">✦</span>Score</span>
-              <span class="flex items-center gap-1"><span class="text-[#93c5fd] text-[11px] leading-none">✦</span>Pass</span>
-              <span class="flex items-center gap-1"><span class="text-[#ef4444] font-bold">✕</span>Overlap</span>
-            </div>
-            <span class="text-[10px] ${isInteractive ? "text-[#93c5fd] font-medium" : "text-[#52525b]"} truncate">${escapeHtml(activeHint)}</span>
-          </div>
-        </div>
-
-        <!-- Row 4: Whiteboard Toolbar -->
-        <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg p-2 space-y-2">
-          <div class="flex items-center justify-between gap-1">
-            <div class="seg-track flex items-center min-w-0">
-              <button type="button" onclick="setMatchBoardTool('view')" class="h-7 px-1.5 text-[10.5px] ${tool === "view" ? "seg-active" : "seg-idle"}">View</button>
-              <button type="button" onclick="setMatchBoardTool('draw')" class="h-7 px-1.5 text-[10.5px] ${tool === "draw" ? "seg-active" : "seg-idle"}">Draw</button>
-              <button type="button" onclick="setMatchBoardTool('tokens')" class="h-7 px-1.5 text-[10.5px] ${tool === "tokens" ? "seg-active" : "seg-idle"}">Robots</button>
-              <button type="button" onclick="setMatchBoardTool('erase')" class="h-7 px-1.5 text-[10.5px] ${tool === "erase" ? "seg-active" : "seg-idle"}">Erase</button>
-            </div>
-            <div class="flex items-center gap-1 shrink-0">
-              <button type="button" onclick="undoMatchBoardStroke()" ${strokeCount === 0 ? "disabled" : ""} title="Undo last stroke"
-                class="h-7 px-1.5 btn-secondary text-[10.5px] ${strokeCount === 0 ? "opacity-40 cursor-not-allowed" : ""}">Undo</button>
-              <button type="button" onclick="clearMatchBoardDrawings()" title="Clear drawings & reset robots"
-                class="h-7 px-1.5 btn-secondary text-[10.5px]">Clear</button>
-              <button type="button" onclick="exportMatchBoardPng()" title="Save or share PNG snapshot"
-                class="h-7 px-1.5 btn-secondary text-[10.5px] text-[#93c5fd]">PNG</button>
-            </div>
-          </div>
-
-          <!-- Compact Draw / Layer Controls -->
-          <div class="flex items-center justify-between gap-2 pt-0.5">
-            <div class="flex items-center gap-1.5">
-              ${BOARD_PEN_SWATCHES.map((sw) => {
-                const active = state.matchModal.color === sw.hex;
-                return `<button type="button" onclick="setMatchBoardColor('${sw.hex}')" title="${escapeHtml(sw.title)}" aria-label="${escapeHtml(sw.title)}"
-                  class="w-5 h-5 rounded-full transition ${active ? "ring-2 ring-white ring-offset-2 ring-offset-[#0d0e10] scale-105" : "opacity-75 hover:opacity-100"}"
-                  style="background:${sw.hex}"></button>`;
-              }).join("")}
-            </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <button type="button" onclick="toggleMatchBoardArrow()" class="h-6 px-2 rounded-md text-[10.5px] border transition ${state.matchModal.arrowMode ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Arrow →</button>
-              <button type="button" onclick="toggleMatchBoardAutos()" class="h-6 px-2 rounded-md text-[10.5px] border transition ${state.matchModal.showAutos ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Autos</button>
-              <button type="button" onclick="toggleMatchBoardTokensVis()" class="h-6 px-2 rounded-md text-[10.5px] border transition ${board.showTokens ? "bg-[#1a2233] border-[#3b82f6]/50 text-[#93c5fd] font-semibold" : "bg-[#111214] border-[#22242a] text-[#71717a]"}">Bumpers</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Row 5: 3-Robot Auto Path Pickers -->
-        ${db ? `
-          <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg overflow-hidden">
-            <div class="px-3 py-1.5 border-b border-[#1b1d22] flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[#71717a]">
-              <span>Alliance Auto Paths</span>
-              <span class="normal-case font-normal text-[#52525b]">Tap team # for profile</span>
-            </div>
-            <div class="divide-y divide-[#1b1d22]">${robotsListHtml}</div>
-          </div>` : ""}`;
+              ${board.view === "full" && oppRobotsListHtml ? `
+                <div class="bg-[#0d0e10] border border-[#1e2025] rounded-lg overflow-hidden">
+                  <div class="px-3 py-1.5 border-b border-[#1b1d22] flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-[#a1a1aa]">
+                    <span class="truncate">${escapeHtml(rightAllianceHeader)} · Right (${oppTotalFuel} fuel)</span>
+                    ${oppHasAnyTrackedAutos ? `<button type="button" onclick="optimizeAllianceMaxFuel('${oppSideKey}')" class="normal-case h-5 px-2 rounded bg-[#18191d] border border-[#282a32] hover:border-[#3f4350] text-[10px] font-semibold text-[#d4d4d8] shrink-0">⚡ Best Opp</button>` : ""}
+                  </div>
+                  <div class="divide-y divide-[#1b1d22]">${oppRobotsListHtml}</div>
+                </div>` : ""}
+            </div>` : ""}
+        </div>`;
 
       bindMatchBoardInteractions();
     }
@@ -7397,30 +7610,36 @@
 
       const autoCardInner = renderProfileAutoPathsCardHtml(teamNum, true);
       document.getElementById("team-profile-body").innerHTML = `
-        <div id="profile-summary-card" class="panel p-4 space-y-3 ${isMe ? 'border-l-2 border-l-[#3b82f6]' : ''}">
-          ${renderProfileSummaryCardHtml(t, hist)}
-        </div>
+        <div class="desktop-profile-grid space-y-3.5">
+          <div class="space-y-3.5">
+            <div id="profile-summary-card" class="panel p-4 space-y-3 ${isMe ? 'border-l-2 border-l-[#3b82f6]' : ''}">
+              ${renderProfileSummaryCardHtml(t, hist)}
+            </div>
 
-        <div id="profile-chart-card" class="panel p-4 space-y-3">
-          ${renderProfileChartCardHtml(hist)}
-        </div>
+            <div id="profile-chart-card" class="panel p-4 space-y-3">
+              ${renderProfileChartCardHtml(hist)}
+            </div>
+          </div>
 
-        <div id="profile-autopaths-card" class="panel p-4 space-y-3 ${autoCardInner ? '' : 'hidden'}">
-          ${autoCardInner}
-        </div>
+          <div class="space-y-3.5">
+            <div id="profile-autopaths-card" class="panel p-4 space-y-3 ${autoCardInner ? '' : 'hidden'}">
+              ${autoCardInner}
+            </div>
 
-        ${renderScoutingReportCardHtml(teamNum)}
+            ${renderScoutingReportCardHtml(teamNum)}
 
-        <div class="panel p-4 space-y-2">
-          <label for="profile-team-note" class="block text-[10px] font-semibold uppercase tracking-wider text-[#71717a]">Your Personal Notes (Auto-Saves)</label>
-          <textarea id="profile-team-note" rows="3" oninput="autoSaveTeamNote(${Number(t.team)})" placeholder="Add your own pit or strategy notes..."
-            class="w-full field p-3 text-xs">${escapeHtml(savedNote)}</textarea>
-        </div>
+            <div class="panel p-4 space-y-2">
+              <label for="profile-team-note" class="block text-[10px] font-semibold uppercase tracking-wider text-[#71717a]">Your Personal Notes (Auto-Saves)</label>
+              <textarea id="profile-team-note" rows="3" oninput="autoSaveTeamNote(${Number(t.team)})" placeholder="Add your own pit or strategy notes..."
+                class="w-full field p-3 text-xs">${escapeHtml(savedNote)}</textarea>
+            </div>
 
-        <div class="grid grid-cols-3 gap-2">
-          <a href="https://www.statbotics.io/team/${encodeURIComponent(t.team)}/${encodeURIComponent(yr)}" target="_blank" rel="noopener" class="py-2 btn-secondary text-center text-xs">Statbotics →</a>
-          <a href="https://www.match13.com/team/${encodeURIComponent(t.team)}?year=${encodeURIComponent(yr)}" target="_blank" rel="noopener" class="py-2 btn-secondary text-center text-xs">Match13 →</a>
-          <a href="https://www.thebluealliance.com/team/${encodeURIComponent(t.team)}/${encodeURIComponent(yr)}" target="_blank" rel="noopener" class="py-2 btn-secondary text-center text-xs">TBA →</a>
+            <div class="grid grid-cols-3 gap-2">
+              <a href="https://www.statbotics.io/team/${encodeURIComponent(t.team)}/${encodeURIComponent(yr)}" target="_blank" rel="noopener" class="py-2 btn-secondary text-center text-xs">Statbotics →</a>
+              <a href="https://www.match13.com/team/${encodeURIComponent(t.team)}?year=${encodeURIComponent(yr)}" target="_blank" rel="noopener" class="py-2 btn-secondary text-center text-xs">Match13 →</a>
+              <a href="https://www.thebluealliance.com/team/${encodeURIComponent(t.team)}/${encodeURIComponent(yr)}" target="_blank" rel="noopener" class="py-2 btn-secondary text-center text-xs">TBA →</a>
+            </div>
+          </div>
         </div>`;
 
       renderEpaSvgChart(hist);
@@ -7829,14 +8048,43 @@
       if (e.target && e.target.id === id) closeModal(id);
     }
 
+    function applyLayoutMode() {
+      const isDesktop = state.config.layoutMode === "desktop";
+      document.body.classList.toggle("desktop-mode", isDesktop);
+      const btn = document.getElementById("btn-layout-mode");
+      if (btn) {
+        btn.className = isDesktop
+          ? "h-8 px-2 btn-secondary-active text-[11px] flex items-center justify-center gap-1.5 text-[#93c5fd]"
+          : "h-8 px-2 btn-secondary text-[11px] flex items-center justify-center gap-1.5";
+        btn.setAttribute("aria-label", isDesktop ? "Switch to Phone Mode" : "Switch to Desktop Mode");
+        btn.setAttribute("title", isDesktop ? "Desktop Mode ON — tap for Phone Mode" : "Phone Mode — tap for Desktop Mode");
+        btn.innerHTML = isDesktop
+          ? `<svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" /></svg><span class="hidden sm:inline">Phone</span>`
+          : `<svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg><span class="hidden sm:inline">Desktop</span>`;
+      }
+    }
+
+    function toggleLayoutMode() {
+      state.config.layoutMode = state.config.layoutMode === "desktop" ? "mobile" : "desktop";
+      safeSaveJSON(STORAGE_KEYS.config, state.config);
+      applyLayoutMode();
+      showToast(state.config.layoutMode === "desktop" ? "Desktop Mode enabled" : "Phone Mode enabled", "info");
+    }
+
     function switchTab(tabName) {
       state.activeTab = tabName;
       ["matches", "playoffs", "teams", "setup"].forEach((t) => {
         document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== tabName);
         const btn = document.getElementById(`nav-${t}`);
-        btn.className = t === tabName
-          ? "min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[#f4f4f5] transition"
-          : "min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[#71717a] hover:text-[#d4d4d8] transition";
+        if (btn) {
+          btn.className = t === tabName
+            ? "min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[#f4f4f5] transition"
+            : "min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[#71717a] hover:text-[#d4d4d8] transition";
+        }
+        const dbtn = document.getElementById(`dnav-${t}`);
+        if (dbtn) {
+          dbtn.className = t === tabName ? "h-9 px-4 text-xs seg-active" : "h-9 px-4 text-xs seg-idle";
+        }
       });
       if (tabName === "teams" && state.teamsSubTab === "h2h") renderH2HCompare();
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -7881,6 +8129,7 @@
 
     window.addEventListener("DOMContentLoaded", async () => {
       applyUrlHashConfigIfPresent();
+      applyLayoutMode();
 
       document.getElementById("cfg-team").value = String(state.config.team);
       document.getElementById("cfg-year").value = String(state.config.year);
